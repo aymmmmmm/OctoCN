@@ -167,7 +167,7 @@ internal sealed class NativePayloadData {
 }
 
 internal sealed partial class Installer {
-    public const string Store = "OctoCN-Community559", Manager = "OctoCN-559.exe";
+    public const string Store = "OctoCN-Community5510", Manager = "OctoCN-5510.exe";
     public const string Addon = "_forever_/Interface/AddOns/OctoCN53";
     const string Toc = "OctoCN53.toc", Lua = "Names.lua";
     const string Build = ".build.info", Mem = "Data/data/shmem", Wtf = "_forever_/WTF/Config.wtf";
@@ -176,7 +176,7 @@ internal sealed partial class Installer {
     string Pending {get{return storeDir+"/pending.txt";}}
     bool HasPending {get{return File.Exists(P(Pending));}}
     string Journal {get{return HasPending?Pending:State;}}
-    public static readonly string[] Links = { "还原英文5.5.9.cmd" };
+    public static readonly string[] Links = { "还原英文5.5.10.cmd" };
 
     static readonly string[] LegacyStores = {
         "OctoCN-Community41", "OctoCN-Community50", "OctoCN-Community501", "OctoCN-Community502",
@@ -184,7 +184,7 @@ internal sealed partial class Installer {
         "OctoCN-Community507", "OctoCN-Community508", "OctoCN-Community509", "OctoCN-Community510",
         "OctoCN-Community5100", "OctoCN-Community511", "OctoCN-Community512", "OctoCN-Community513",
         "OctoCN-Community514", "OctoCN-Community515", "OctoCN-Community516", "OctoCN-Community520",
-        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555", "OctoCN-Community556", V557, V558
+        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555", "OctoCN-Community556", V557, V558, V559
     };
 
     static readonly Encoding Latin = Encoding.GetEncoding(28591);
@@ -293,7 +293,7 @@ internal sealed partial class Installer {
 
     byte[] ReadStubAndVerifyPayload(FileStream fs) {
         long stubLen = fs.Length - Map.PayloadSize;
-        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.9 安装包运行此操作。");
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.10 安装包运行此操作。");
         fs.Position = 0;
         byte[] stub = new byte[(int)stubLen];
         Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
@@ -362,7 +362,7 @@ internal sealed partial class Installer {
         foreach (string s in LegacyStores) {
             if (File.Exists(P(s + "/active.txt")) || File.Exists(P(s + "/pending.txt"))) {
                 string label = s.Replace("OctoCN-Community", "");
-                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.9。");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.10。");
             }
         }
     }
@@ -1567,7 +1567,7 @@ internal sealed partial class Installer {
 #endif
         var plan=LoadPlan();
         using (var live = new CascStoreReader(staged??Root,false,staged==null?null:Root)) {
-            if(plan.SameIndex && staged==null)CheckBaseIndexes(live);
+            if(plan.SameIndex && staged==null)CheckBaseIndexes(live,plan);
             if(plan.PatchKey!=null) {
                 Need(live.BuildKey==plan.PatchKey,"中文构建指针不一致。");
                 for(int b=0;b<16;b++)Need(live.ActiveIdxGenerations[b]==plan.NewGens[b],"活动索引已变化，请检查官方更新。");

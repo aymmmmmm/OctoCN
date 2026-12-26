@@ -89,7 +89,10 @@ internal sealed partial class Installer {
             List<byte[]> choices;
             Need(keys.TryGetValue(id,out actual) && CascHash.Hex(actual)==f[3],"英文 ROOT 引用不一致 "+id);
             Need(enc.TryGetValue(f[3],out choices) && choices.Any(x=>CascHash.Hex(x)==f[4]),"编码引用不一致 "+id);
-            if(f[1]=="font")Need(TvfsBuilder.SpecAt(en,c,2)=="b:{256K*=z}","字体压缩规格错误 "+id);
+            if(f[1]=="font"){
+                Need(choices.Count>0 && CascHash.Hex(choices[0])==f[4],"首选字体编码与目录不一致 "+id);
+                Need(TvfsBuilder.SpecAt(en,c,2)=="b:{256K*=z}","字体压缩规格错误 "+id);
+            }
             int raw=int.Parse(f[5]),packed=int.Parse(f[6]);
             Need(CascHash.ReadBE32(en,p+5)==raw && CascHash.ReadBE32(en,c+15)==raw && CascHash.ReadBE32(en,c+9)==packed &&
                 CascHash.Hex(CascHash.Slice(en,c+19,16))==f[3] && CascHash.Hex(CascHash.Slice(en,c,9))==f[4].Substring(0,18),

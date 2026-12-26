@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 internal sealed partial class Installer {
-    public static readonly string[] Recoverable={Store,V54,V558,V557,"OctoCN-Community556","OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
+    public static readonly string[] Recoverable={Store,V54,V559,V558,V557,"OctoCN-Community556","OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
     void SelectRecoveryStore(){
         var dirs=Recoverable.Where(d=>File.Exists(P(d+"/active.txt")) || File.Exists(P(d+"/pending.txt"))).ToArray();
         Need(dirs.Length<=1,"检测到多个版本的活动记录。为防止交叉还原，已停止写入。");
@@ -56,9 +56,9 @@ internal sealed partial class Installer {
             Need(File.Exists(P(kv.Key)) && CascHash.Sha256File(P(kv.Key))==kv.Value,"安装期间原始文件改变："+kv.Key);
         if(upgrade!=null)Need(CascHash.Sha256File(P(State))==upgrade.Marker,"旧事务记录已改变。");
     }
-    UpgradeState InspectUpdatedBase(TransactionPlan plan) {
+    UpgradeState InspectUpdatedBase(TransactionPlan plan,bool orphan=false) {
         CheckNoDownloads();
-        var u=new UpgradeState{Marker=CascHash.Sha256File(P(Journal)),Info=CascHash.Sha256File(P(Build)),OldDir=BackupDir};
+        var u=new UpgradeState{Marker=orphan?null:CascHash.Sha256File(P(Journal)),Info=CascHash.Sha256File(P(Build)),OldDir=BackupDir};
         Need(u.Info!=plan.OrigFiles[Build],"启动器恢复了原始构建指针。请先点击还原英文清理残留，再安装。");
         var activeVolumes=new Dictionary<int,long>();
         using(var current=new CascStoreReader(Root,false)){
@@ -80,6 +80,7 @@ internal sealed partial class Installer {
                 u.Indexes.Add(rel,hash);
                 Inventory(current.ActiveIdxBytes[i],activeVolumes);
             }
+            RejectReused54(current);
             CheckCache(current.ActiveIdxGenerations);
             ValidateVolumes(activeVolumes);
             foreach(var item in plan.NewFiles){
@@ -103,7 +104,17 @@ internal sealed partial class Installer {
         for(int i=0;i<16;i++)Need(BitConverter.ToUInt32(bytes,272+i*4)==gen[i],
             "缓存与活动索引不一致，请先完成官方校验。");
     }
-    void CheckBaseIndexes(CascStoreReader store){
+    void CheckBaseIndexes(CascStoreReader store,TransactionPlan generated=null){
+        if(generated==null)RejectReused54(store);
+        else {
+            // Marker-only buckets can be identical across releases. For a new
+            // overlay compare each file to the exact journal and path just committed.
+            for(int i=0;i<16;i++){
+                string expected;
+                Need(generated.NewFiles.TryGetValue(store.ActiveIdxRelPaths[i],out expected) &&
+                    CascHash.Sha256Hex(store.ActiveIdxBytes[i])==expected,"活动索引与本次安装记录不符。");
+            }
+        }
         CheckCache(store.ActiveIdxGenerations);
         var ends=new Dictionary<int,long>();
         foreach(var buf in store.ActiveIdxBytes) Inventory(buf,ends);

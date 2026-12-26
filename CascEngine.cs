@@ -17,6 +17,8 @@ internal static class CascHash {
 
     static uint Rot(uint n, int k) { return (n << k) | (n >> (32 - k)); }
 
+    static readonly int[] r1 = { 4, 6, 8, 16, 19, 4 };
+    static readonly int[] r2 = { 14, 11, 25, 16, 4, 14, 24 };
     public static void Lookup3(byte[] data, int offset, int length, ref uint high, ref uint low) {
         if (length <= 12 || length > 24) throw new InvalidDataException("Invalid lookup3 input length.");
         uint seed = unchecked(0xdeadbeefu + (uint)length + high);
@@ -24,19 +26,19 @@ internal static class CascHash {
         uint y = BitConverter.ToUInt32(data, offset + 4);
         uint z = BitConverter.ToUInt32(data, offset + 8);
         uint a = unchecked(seed + x), b = unchecked(seed + y), c = unchecked(seed + low + z);
-        int[] r1 = { 4, 6, 8, 16, 19, 4 };
+
         for (int i = 0; i < r1.Length; i++) {
             a = unchecked(a - c) ^ Rot(c, r1[i]);
             uint oa = a, ob = b, oc = c;
             a = ob; b = unchecked(oc + ob); c = oa;
         }
-        byte[] tail = new byte[12];
-        Buffer.BlockCopy(data, offset + 12, tail, 0, length - 12);
-        x = BitConverter.ToUInt32(tail, 0);
-        y = BitConverter.ToUInt32(tail, 4);
-        z = BitConverter.ToUInt32(tail, 8);
+        x=y=z=0;
+        for(int i=12;i<length;i++){
+            uint v=(uint)data[offset+i]<<((i&3)*8);
+            if(i<16)x|=v;else if(i<20)y|=v;else z|=v;
+        }
         a = unchecked(a + x); b = unchecked(b + y); c = unchecked(c + z);
-        int[] r2 = { 14, 11, 25, 16, 4, 14, 24 };
+
         for (int i = 0; i < r2.Length; i++) {
             c = unchecked((c ^ b) - Rot(b, r2[i]));
             uint oa = a, ob = b, oc = c;
@@ -184,6 +186,7 @@ internal static class BlteCodec {
         if (blte == null || blte.Length < 9 || blte[0] != 'B' || blte[1] != 'L' || blte[2] != 'T' || blte[3] != 'E')
             throw new InvalidDataException("BLTE 格式头无效。");
         int hlen = (int)CascHash.ReadBE32(blte, 4);
+        if(hlen<0 || hlen>blte.Length)throw new InvalidDataException("BLTE 头长度越界。");
         if (expectedEKey != null) {
             byte[] actualEk = CascHash.Md5(blte, 0, hlen > 0 ? hlen : blte.Length);
             if (!CascHash.BytesEqual(actualEk, expectedEKey))
@@ -193,7 +196,7 @@ internal static class BlteCodec {
         if (hlen == 0) {
             raw = DecodeChunk(blte, 8, blte.Length - 8, -1);
         } else {
-            if (hlen < 36 || blte[8] != 0x0F) throw new InvalidDataException("BLTE 分块头不受支持。");
+            if (hlen < 36 || hlen>blte.Length || blte.Length<36 || blte[8] != 0x0F) throw new InvalidDataException("BLTE 分块头不受支持。");
             int nchunks = CascHash.ReadBE24(blte, 9);
             if (12 + 24 * nchunks != hlen || hlen > blte.Length)
                 throw new InvalidDataException("BLTE 分块表越界。");
@@ -205,7 +208,7 @@ internal static class BlteCodec {
             for (int i = 0; i < nchunks; i++) {
                 int cSize = (int)CascHash.ReadBE32(blte, 12 + 24 * i);
                 int uSize = (int)CascHash.ReadBE32(blte, 16 + 24 * i);
-                if (cSize <= 0 || pos + cSize > blte.Length) throw new InvalidDataException("BLTE 数据块截断。");
+                if (cSize <= 0 || cSize > blte.Length-pos) throw new InvalidDataException("BLTE 数据块截断。");
                 byte[] md5 = CascHash.Md5(blte, pos, cSize);
                 if (CascHash.CompareBytes(md5, 0, blte, 20 + 24 * i, 16) != 0)
                     throw new InvalidDataException("BLTE 分块 MD5 校验失败。");
@@ -231,6 +234,7 @@ internal static class BlteCodec {
             if (blte == null || blte.Length < 9 || blte[0] != 'B' || blte[1] != 'L' || blte[2] != 'T' || blte[3] != 'E')
                 return false;
             int hlen = (int)CascHash.ReadBE32(blte, 4);
+            if(hlen<0 || hlen>blte.Length)return false;
             actualEKey = CascHash.Md5(blte, 0, hlen > 0 ? hlen : blte.Length);
             byte[] raw = Decode(blte, actualEKey, expectedCKey);
             rawSize = raw.Length;
@@ -329,6 +333,43 @@ internal static class BlteCodec {
     }
 }
 
+// CASC v7. The 16-byte header and 18-byte rows have distinct checksums.
+// Never use a fresh checksum to make an invalid input look like a good backup.
+internal static class IndexV7 {
+    internal static uint Rows(byte[] data,int n,bool single){
+        uint h=0,l=0;
+        for(int i=40;i<40+n;i+=18){
+            if(single)l=0;
+            CascHash.Lookup3(data,i,18,ref h,ref l);
+        }
+        return h;
+    }
+    internal static bool Validate(byte[] data,int bucket,string file){
+        string error="索引 "+Path.GetFileName(file)+" ";
+        if(data.Length<40 || BitConverter.ToUInt32(data,0)!=16 || BitConverter.ToUInt16(data,8)!=7 ||
+           data[10]!=bucket || data[11]!=0 || data[12]!=4 || data[13]!=5 || data[14]!=9 || data[15]!=30)
+            throw new InvalidDataException(error+"版本、分桶或格式不支持。");
+        uint h=0,l=0;
+        CascHash.Lookup3(data,8,16,ref h,ref l);
+        if(h!=BitConverter.ToUInt32(data,4))throw new InvalidDataException(error+"头部校验失败。请保留现场并完成官方校验。");
+        int n=BitConverter.ToInt32(data,32);
+        if(n<=0 || n%18!=0 || n>data.Length-40)throw new InvalidDataException(error+"记录区长度异常。");
+        uint expected=BitConverter.ToUInt32(data,36);
+        bool single=Rows(data,n,false)!=expected;
+        if(single && Rows(data,n,true)!=expected)throw new InvalidDataException(error+"记录区校验失败。请保留现场并完成官方校验。");
+        for(int p=40;p<40+n;p+=18){
+            if(p>40 && CascHash.CompareBytes(data,p-18,data,p,9)>0)throw new InvalidDataException(error+"记录顺序异常。");
+            int length=BitConverter.ToInt32(data,p+14);
+            if(length<30)throw new InvalidDataException(error+"记录长度异常。");
+            if(length==30)continue; // volume tags do not use the file key bucket rule
+            int v=0;
+            for(int k=p;k<p+9;k++)v^=data[k];
+            if(((v^(v>>4))&15)!=bucket)throw new InvalidDataException(error+"存在错桶资源。");
+        }
+        return single;
+    }
+}
+
 internal sealed class CascRecord {
     public byte[] OldCKey;
     public byte[] CKey;
@@ -366,6 +407,7 @@ internal sealed class CascStoreReader : IDisposable {
     public readonly byte[] BuildConfigBytes;
     public readonly string[] ActiveIdxRelPaths = new string[16];
     public readonly byte[][] ActiveIdxBytes = new byte[16][];
+    public readonly bool[] SingleSeed=new bool[16];
     public readonly uint[] ActiveIdxGenerations = new uint[16];
     public readonly int MaxArchiveNumber;
 
@@ -489,6 +531,7 @@ internal sealed class CascStoreReader : IDisposable {
             if (tableLen < 0 || tableLen % 18 != 0 || tableLen > buf.Length - 40)
                 throw new InvalidOperationException("资源索引损坏: " + Path.GetFileName(pick.Path));
 
+            if(!preferZhDonor) SingleSeed[b]=IndexV7.Validate(buf,b,pick.Path);
             ActiveIdxRelPaths[b] = "Data/data/" + Path.GetFileName(pick.Path);
             ActiveIdxBytes[b] = buf;
             ActiveIdxGenerations[b] = pick.Gen;

@@ -607,6 +607,14 @@ internal static class EncodingBuilder {
     }
     public static byte[] Extend(byte[] enc, IEnumerable<CascRecord> recordsList,byte[][] sourceSpecs) {
         var records = recordsList.ToList();
+        var fontKeys=new Dictionary<string,byte[]>();
+        foreach(var rec in records.Where(r=>r.ExistingFont)){
+            string key=CascHash.Hex(rec.CKey);
+            byte[] previous;
+            if(fontKeys.TryGetValue(key,out previous) && !CascHash.BytesEqual(previous,rec.EKey))
+                throw new InvalidDataException("同一字体生成了不同的编码。");
+            fontKeys[key]=rec.EKey;
+        }
         if (enc.Length < 22 || enc[0] != 'E' || enc[1] != 'N')
             throw new InvalidDataException("Encoding 格式头无效。");
         ushort cs = CascHash.ReadBE16(enc, 5);
@@ -695,6 +703,7 @@ internal static class EncodingBuilder {
                             if (!anyNonZero) break;
                         }
                         int rSize = isCk ? (22 + 16 * page[k]) : 25;
+                        if(k+rSize>4096)throw new InvalidDataException("编码记录跨页。");
                         pageRows.Add(CascHash.Slice(page, k, rSize));
                         k += rSize;
                     }
@@ -706,11 +715,14 @@ internal static class EncodingBuilder {
                             string kh = CascHash.Hex(CascHash.Slice(extra, 6, 16));
                             byte[] oldRow;
                             if (byKey.TryGetValue(kh, out oldRow)) {
+                                if(CascHash.CompareBytes(extra,1,oldRow,1,5)!=0)
+                                    throw new InvalidDataException("同一内容键的原始长度不一致。");
                                 bool dupEk = false;
                                 for (int j = 22; j < oldRow.Length; j += 16) {
                                     if (CascHash.CompareBytes(oldRow, j, extra, 22, 16) == 0) { dupEk = true; break; }
                                 }
                                 if (!dupEk) {
+                                    if(oldRow.Length+16>4096)throw new InvalidDataException("增加编码后超出单页容量。");
                                     byte[] merged = new byte[oldRow.Length + 16];
                                     merged[0] = (byte)(oldRow[0] + 1);
                                     Buffer.BlockCopy(extra, 1, merged, 1, 37);
@@ -719,6 +731,17 @@ internal static class EncodingBuilder {
                                 }
                             } else {
                                 byKey[kh] = extra;
+                            }
+                        }
+                        foreach(var item in fontKeys){
+                            byte[] row;
+                            if(!byKey.TryGetValue(item.Key,out row))continue;
+                            int at=22;
+                            while(at<row.Length && CascHash.CompareBytes(row,at,item.Value,0,16)!=0)at+=16;
+                            if(at==row.Length)throw new InvalidDataException("缺少字体首选编码。");
+                            if(at>22){
+                                Buffer.BlockCopy(row,22,row,38,at-22);
+                                Buffer.BlockCopy(item.Value,0,row,22,16);
                             }
                         }
                         pageRows = byKey.Values.ToList();
@@ -906,7 +929,7 @@ internal sealed class OverlayArchiveWriter : IDisposable {
             byte[] packed=(byte[])before.Clone();
             int writePos = 40;
             foreach (var r in finalRows) {
-                uint h = high, l = low;
+                uint h = high, l = baseStore.SingleSeed[b]?0:low;
                 CascHash.Lookup3(r, 0, 18, ref h, ref l);
                 high = h; low = l;
                 Buffer.BlockCopy(r, 0, packed, writePos, 18);
@@ -919,6 +942,7 @@ internal sealed class OverlayArchiveWriter : IDisposable {
             string rel=baseStore.ActiveIdxRelPaths[b];
             string full = Path.Combine(stageDir, rel.Replace('/', '\\'));
             Directory.CreateDirectory(Path.GetDirectoryName(full));
+            IndexV7.Validate(packed,b,rel);
             File.WriteAllBytes(full, packed);
             outRelPaths.Add(rel);
         }

@@ -85,6 +85,7 @@ internal sealed partial class Installer {
         // Only use backed-up indexes/metadata. Resolve configs and archives in the live base.
         using(var baseline=new CascStoreReader(P(BackupDir),false,Root,true)){
             Need(plan.BaseKey==null || baseline.BuildKey==plan.BaseKey,"备份构建与记录不匹配。");
+            RejectReused54(baseline);
             if(plan.SameIndex)CheckCache(baseline.ActiveIdxGenerations);
             foreach(string rel in baseline.ActiveIdxRelPaths)Need(plan.OrigFiles.ContainsKey(rel),"备份索引与清单不匹配。");
             PinOriginal(baseline,pins,null,plan);
@@ -145,6 +146,9 @@ internal sealed partial class Installer {
         Idle();CheckNoDownloads();
         Need(CascHash.Sha256File(P(Journal))==marker,"还原记录发生变化。");
         Need(CurrentOrInterruptedBuild(plan,"restoring")==expected,"还原期间发现新构建，已停止。");
+        CheckTargetFiles(plan);
+    }
+    void CheckTargetFiles(TransactionPlan plan){
         GuardRestoreIndexes(plan);
         foreach(var item in plan.NewFiles.Concat(plan.OrigFiles)) {
             if(item.Key==Build || !File.Exists(P(item.Key)))continue;

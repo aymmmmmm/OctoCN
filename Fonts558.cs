@@ -102,7 +102,8 @@ internal sealed partial class Installer {
                     // Give generated fonts the same verified encoder as generated DB2/UI.
                     byte[] ck,rebuiltKey;
                     var rebuilt=BlteCodec.Encode(raw,out ck,out rebuiltKey);
-                    Need(CascHash.BytesEqual(ck,key),"字体重新编码后内容键发生变化。");
+                    Need(CascHash.BytesEqual(ck,key) && CascHash.BytesEqual(raw,BlteCodec.Decode(rebuilt,rebuiltKey,key)),
+                        "字体重新编码后内容发生变化。");
                     return new CascRecord{CKey=ck,EKey=rebuiltKey,RawSize=raw.Length,Blob=rebuilt,ExistingFont=true};
                 }
                 return new CascRecord{CKey=key,EKey=ek,RawSize=raw.Length,cachedBlobSize=blob.Length,ExistingFont=true};

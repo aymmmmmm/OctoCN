@@ -89,6 +89,8 @@ internal static class Phases {
             rowsByB[b].Sort((x, y) => CascHash.CompareBytes(x, 0, y, 0, 18));
             byte[] idx = new byte[65536];
             idx[0] = 16; idx[8] = 7; idx[10] = (byte)b; idx[12] = 4; idx[13] = 5; idx[14] = 9; idx[15] = 30;
+            Buffer.BlockCopy(BitConverter.GetBytes(0xffc0000000UL),0,idx,16,8);
+            Buffer.BlockCopy(BitConverter.GetBytes(CascHash.Lookup3Single(CascHash.Slice(idx,8,16))),0,idx,4,4);
             uint h = 0, l = 0;
             int pos = 40;
             foreach (var r in rowsByB[b]) {
@@ -177,7 +179,7 @@ internal static class Phases {
         Assert(!File.Exists(legacyRoot+"/OctoCN-Community553/active.txt") &&
                Directory.GetFiles(legacyRoot+"/Data/data","*.idx").Length==16 &&
                File.ReadAllBytes(legacyRoot+"/Data/data/shmem")[272]==4,"legacy migration");
-        Console.WriteLine("559 restored 553 control after simulated re-download");
+        Console.WriteLine("5510 restored 553 control after simulated re-download");
         var host=NativePayloadData.Parse(File.ReadAllBytes("payload.bin")).UiScripts.Single(u=>u.IsHost);
         var patched=LuaPatcher.Tooltip556(Encoding.UTF8.GetBytes(host.Hunks[0].CtxNew));
         Assert(patched!=null,"host route");
@@ -185,7 +187,7 @@ internal static class Phases {
         int end=lua.IndexOf("return cn8Tip(frame,line,x)\nend",StringComparison.Ordinal);
         Assert(end>0,"host end");
         File.WriteAllText("test-host.lua",lua.Substring(0,end)+"return cn8Tip(frame,line,x)\nend\nreturn cn51Tip",new UTF8Encoding(false));
-        string root=Make(args[0],1),info=root+"/.build.info",active=root+"/OctoCN-Community559/active.txt",pending=active.Replace("active.txt","pending.txt");
+        string root=Make(args[0],1),info=root+"/.build.info",active=root+"/OctoCN-Community5510/active.txt",pending=active.Replace("active.txt","pending.txt");
         int fail=-1;
         var a=new Installer(root,Path.GetFullPath("fixture.pkg"),(n,s)=>{if(fail==n){fail=-1;throw new Exception("interrupt");}}){TextOnly=true,AllowNoDonor=true};
         var original=File.ReadAllBytes(info);
