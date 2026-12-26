@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 internal sealed partial class Installer {
-    public static readonly string[] Recoverable={Store,"OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
+    public static readonly string[] Recoverable={Store,"OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
     void SelectRecoveryStore(){
         var dirs=Recoverable.Where(d=>File.Exists(P(d+"/active.txt")) || File.Exists(P(d+"/pending.txt"))).ToArray();
         Need(dirs.Length<=1,"检测到多个版本的活动记录。为防止交叉还原，已停止写入。");
@@ -84,14 +84,7 @@ internal sealed partial class Installer {
                 u.Retired.Add(item.Key,item.Value);
             }
             // Do not detach an old transaction on the strength of metadata alone.
-            Need(current.Tags.IndexOf("enUS text",StringComparison.OrdinalIgnoreCase)>=0,"仅支持英文基础资源。");
-            byte[] index=current.ReadManifest("root"), top=current.ReadManifest("vfs-root"), key;
-            Need(index.Length>=24 && Encoding.ASCII.GetString(index,0,4)=="TSFM" &&
-                 BitConverter.ToInt32(index,8)==2,"新版 ROOT 无法验证，已保留原事务。");
-            var lang=TvfsBuilder.EnglishBranch(current,top,out key);
-            Need(lang.Length>=46 && Encoding.ASCII.GetString(lang,0,4)=="TVFS","英文资源清单异常。");
-            var enc=current.ReadManifest("encoding");
-            Need(enc.Length>=22 && enc[0]=='E' && enc[1]=='N',"新版编码清单异常。");
+            VerifyEnglishCore(current);
         }
         return u;
     }
@@ -189,13 +182,30 @@ internal sealed partial class Installer {
         Idle();CheckNoDownloads();
         using(var store=new CascStoreReader(Root,false)) VerifySnapshot(store,u);
         Need(CascHash.Sha256File(P(Journal))==u.Marker,"事务记录已变化。");
-        int count=Retire(u);
-        string warning="";
+        int count;string warning="";
+        using(var pins=new PinnedFiles()){
+        pins.Read(P(Build));
+        foreach(string rel in u.Indexes.Keys)pins.Read(P(rel));
+        if(File.Exists(P(Mem)))pins.Read(P(Mem));
+        using(var live=new CascStoreReader(Root,false)){
+            VerifySnapshot(live,u);
+            CheckBaseIndexes(live);
+            VerifyEnglishCore(live);
+        }
+        count=Retire(u);
         if(Partial && !HasPending){
             try{RemoveAddon();}catch(Exception e){warning=" 已保留提示插件。"+e.Message;}
         }
         ClearStage(plan.NewFiles.Keys);
+        Idle();CheckNoDownloads();
+        using(var live=new CascStoreReader(Root,false)){
+            VerifySnapshot(live,u);
+            CheckBaseIndexes(live);
+            VerifyEnglishCore(live);
+        }
+        Need(CascHash.Sha256File(P(Journal))==u.Marker,"活动记录发生变化。");
         EndTransaction();
+        }
         Result="已保留当前官方构建及索引，未写回旧版本。隔离旧文件 "+count+"/"+u.Retired.Count+" 个。"+warning;
     }
 }

@@ -8,13 +8,13 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("OctoCN 简体中文安装工具 (热更自适应原生版)")]
 [assembly: AssemblyDescription("OctoWoW Forever Hotfix-Resilient Native Simplified Chinese")]
-[assembly: AssemblyVersion("5.5.4.0")]
-[assembly: AssemblyFileVersion("5.5.4.0")]
+[assembly: AssemblyVersion("5.5.5.0")]
+[assembly: AssemblyFileVersion("5.5.5.0")]
 
 internal sealed class Window : Form {
     static readonly Color Gold = Color.FromArgb(255, 189, 85), TextWhite = Color.FromArgb(241, 244, 248),
         Dim = Color.FromArgb(181, 192, 209), Slate = Color.FromArgb(47, 60, 80);
-    static readonly string Title = "OctoCN  /  简体中文 5.5.4（热更自适应原生版）";
+    static readonly string Title = "OctoCN  /  简体中文 5.5.5（热更自适应原生版）";
 
     readonly string source;
     readonly TextBox path;
@@ -142,8 +142,8 @@ internal sealed class Window : Form {
         string folder = Normalize(path.Text);
         if ((op == "restore" || op == "install") && MessageBox.Show(this,
             (op == "install"
-                ? "将备份并替换当前 16 个同代索引和构建指针，另写中文分卷。更新前请先还原英文。"
-                : "恢复当前阶段英文资源。若检测到官方换版，将保留新版文件，只处理确认属于本工具的文件。") +
+                ? "将读取原分卷计算摘要，备份并替换当前 16 个索引和构建指针，另写中文分卷。更新前请先还原英文。"
+                : "还原前将核对原分卷和英文构建，可能需要几分钟。若官方已经换版，将保留新版文件。") +
             "\n\n目标目录：" + folder + "\n\n操作期间请确保游戏与 Octo 启动器均已关闭。",
             Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
 
@@ -195,9 +195,9 @@ internal sealed class Window : Form {
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(674, 514);
 
-        Caption("OCTOCN    /    FOREVER    •    5.5.4 HOTFIX-RESILIENT NATIVE", 28, 22, 585, 24, 10, Gold, true);
+        Caption("OCTOCN    /    FOREVER    •    5.5.5 HOTFIX-RESILIENT NATIVE", 28, 22, 585, 24, 10, Gold, true);
         Caption("简体中文补丁", 26, 52, 415, 51, 24, TextWhite, true);
-        Caption("5.5.4  /  热更自适应版", 435, 67, 215, 32, 11, Gold, true);
+        Caption("5.5.5  /  热更自适应版", 435, 67, 215, 32, 11, Gold, true);
         Caption("选择 OctoWoW Forever 游戏根目录（内含 Data 和 _forever_ 文件夹）", 29, 122, 610, 29, 10, Dim, false);
 
         path = new TextBox {

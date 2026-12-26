@@ -167,7 +167,7 @@ internal sealed class NativePayloadData {
 }
 
 internal sealed partial class Installer {
-    public const string Store = "OctoCN-Community554", Manager = "OctoCN-554.exe";
+    public const string Store = "OctoCN-Community555", Manager = "OctoCN-555.exe";
     public const string Addon = "_forever_/Interface/AddOns/OctoCN53";
     const string Toc = "OctoCN53.toc", Lua = "Names.lua";
     const string Build = ".build.info", Mem = "Data/data/shmem", Wtf = "_forever_/WTF/Config.wtf";
@@ -176,7 +176,7 @@ internal sealed partial class Installer {
     string Pending {get{return storeDir+"/pending.txt";}}
     bool HasPending {get{return File.Exists(P(Pending));}}
     string Journal {get{return HasPending?Pending:State;}}
-    public static readonly string[] Links = { "还原英文5.5.4.cmd" };
+    public static readonly string[] Links = { "还原英文5.5.5.cmd" };
 
     static readonly string[] LegacyStores = {
         "OctoCN-Community41", "OctoCN-Community50", "OctoCN-Community501", "OctoCN-Community502",
@@ -184,7 +184,7 @@ internal sealed partial class Installer {
         "OctoCN-Community507", "OctoCN-Community508", "OctoCN-Community509", "OctoCN-Community510",
         "OctoCN-Community5100", "OctoCN-Community511", "OctoCN-Community512", "OctoCN-Community513",
         "OctoCN-Community514", "OctoCN-Community515", "OctoCN-Community516", "OctoCN-Community520",
-        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553"
+        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554"
     };
 
     static readonly Encoding Latin = Encoding.GetEncoding(28591);
@@ -293,7 +293,7 @@ internal sealed partial class Installer {
 
     byte[] ReadStubAndVerifyPayload(FileStream fs) {
         long stubLen = fs.Length - Map.PayloadSize;
-        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.4 安装包运行此操作。");
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.5 安装包运行此操作。");
         fs.Position = 0;
         byte[] stub = new byte[(int)stubLen];
         Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
@@ -361,7 +361,7 @@ internal sealed partial class Installer {
         foreach (string s in LegacyStores) {
             if (File.Exists(P(s + "/active.txt"))) {
                 string label = s.Replace("OctoCN-Community", "");
-                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.4。");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.5。");
             }
         }
     }
@@ -1161,6 +1161,12 @@ internal sealed partial class Installer {
         long minFree = string.IsNullOrWhiteSpace(Donor) ? (384L * 1024 * 1024) : (1536L * 1024 * 1024);
         Need(free > minFree, "游戏盘剩余空间不足，请至少预留 " + (minFree / (1024 * 1024)) + " MB 空间。");
 
+        using(var inputs=new PinnedFiles()){
+            InstallWithPinnedBase(stub,compatNames,native,inputs);
+        }
+    }
+
+    void InstallWithPinnedBase(byte[] stub,byte[] compatNames,NativePayloadData native,PinnedFiles inputs){
         bool priorAddonPresent=Partial;
         WriteEntrypoints(stub, false);
         var donorSum = ProbeDonor(native, progress);
@@ -1182,7 +1188,9 @@ internal sealed partial class Installer {
             oldGens = (uint[])baseStore.ActiveIdxGenerations.Clone();
             origBuildHash = CascHash.Sha256File(P(Build));
 
-            progress(34, "正在备份本机当前构建配置与索引…");
+            PinOriginal(baseStore,inputs,planLines,null);
+            Idle();CheckNoDownloads();
+            progress(39, "正在备份本机当前构建配置与索引…");
             Atomic(BackupDir + Build, File.ReadAllBytes(P(Build)), false);
             Need(CascHash.Sha256File(P(BackupDir + Build)) == origBuildHash, "备份 .build.info 校验失败。");
             planLines.Add("ORIG|" + Build + "|" + origBuildHash);
@@ -1481,6 +1489,7 @@ internal sealed partial class Installer {
         public readonly Dictionary<string, string> NewFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public string BaseKey, PatchKey;
         public bool PriorAddon, SameIndex;
+        public readonly Dictionary<string,string> Volumes=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         public readonly List<string> Checks=new List<string>();
         public string CacheSig = "absent";
         public readonly uint[] NewGens = new uint[16];
@@ -1496,6 +1505,10 @@ internal sealed partial class Installer {
             else if (f[0] == "NEW" && f.Length == 3) plan.NewFiles[f[1]] = f[2];
             else if (f[0] == "BASEKEY" && f.Length==2) plan.BaseKey=f[1];
             else if(f[0]=="PATCHKEY" && f.Length==2) plan.PatchKey=f[1];
+            else if(f[0]=="VOLUME"){
+                Need(f.Length==3 && IsVolume(f[1]) && Regex.IsMatch(f[2],@"^[0-9a-f]{64}\z"),"原分卷记录格式异常。");
+                plan.Volumes.Add(f[1],f[2]);
+            }
             else if(line=="SAMEINDEX|1") plan.SameIndex=true;
             else if(f[0]=="PRIORADDON") plan.PriorAddon=true;
             else if(f[0]=="RESOURCE") plan.Checks.Add(line);
@@ -1634,88 +1647,64 @@ internal sealed partial class Installer {
         }
 
         CheckNoDownloads();
-        string curBuildHash = CascHash.Sha256File(P(Build));
+        string curBuildHash = CurrentOrInterruptedBuild(plan,phase);
         if (curBuildHash!=plan.OrigFiles[Build] &&
             (!plan.NewFiles.ContainsKey(Build) || curBuildHash!=plan.NewFiles[Build])) {
             DetachFromUpdatedBuild(plan);
             return;
         }
-        string newBuildHash;
-        bool hasNewBuild = plan.NewFiles.TryGetValue(Build, out newBuildHash);
-        Need(curBuildHash == plan.OrigFiles[Build] || (hasNewBuild && curBuildHash == newBuildHash),
-            "检测到客户端 .build.info 已被外部启动器更新，为避免回退您的新版本，已停止还原。您可直接点击「热更后重装中文」。");
-
-        {
-            GuardRestoreIndexes(plan);
-            // Treat files at previously owned index paths as external when bytes differ.
-            // A partial launcher update can replace a derived index before .build.info.
-            foreach (var item in plan.NewFiles.Concat(plan.OrigFiles)) {
-                if (item.Key==Build) continue;
-                string path=P(item.Key);
-                if(!File.Exists(path))continue;
-                string actual=CascHash.Sha256File(path);
-                Need(actual==item.Value || (plan.SameIndex && IsIndex(item.Key) &&
-                    (actual==plan.OrigFiles[item.Key] || actual==plan.NewFiles[item.Key])),
-                    "资源或索引内容已被外部替换，已停止还原以保护新文件。请完成启动器更新并校验游戏文件。");
+        string marker=CascHash.Sha256File(P(Journal));
+        CheckRestoreOwnership(plan,curBuildHash,marker);
+        using(var pins=new PinnedFiles()){
+            pins.Read(P(PlanRel));
+            foreach(var rel in plan.OrigFiles.Keys)pins.Read(P(BackupDir+rel));
+            if(plan.CacheSig!="absent")pins.Read(P(BackupDir+Mem));
+            VerifyBackupFiles(plan);
+            PreflightEnglish(plan,pins);
+            progress(25,"正在复核当前构建并切回英文…");
+            CheckRestoreOwnership(plan,curBuildHash,marker);
+            if(plan.SameIndex && File.Exists(P(Mem))){
+                pins.Read(P(Mem));
+                CheckCache(plan.NewGens);
             }
-        }
-        string savedDir = BackupDir + "keep-" + Guid.NewGuid().ToString("N").Substring(0, 16) + "/";
-        Idle();
-        CheckNoDownloads();
-        Need(CascHash.Sha256File(P(Build))==curBuildHash,"还原期间构建已改变。");
-        SaveState("restoring");
-
-        progress(25, "正在切回英文原版构建指针与索引…");
-        if (curBuildHash != plan.OrigFiles[Build]) {
-            Atomic(Build, File.ReadAllBytes(P(BackupDir + Build)), true);
-        }
-        foreach (var kv in plan.OrigFiles) {
-            if (!kv.Key.EndsWith(".idx", StringComparison.OrdinalIgnoreCase)) continue;
-            string p = P(kv.Key);
-            if (File.Exists(p) && CascHash.Sha256File(p) == kv.Value) continue;
-            if(File.Exists(p)) Need(plan.SameIndex && CascHash.Sha256File(p)==plan.NewFiles[kv.Key],"还原时索引已变化，已停止。");
-            Atomic(kv.Key, File.ReadAllBytes(P(BackupDir + kv.Key)), true);
-        }
-
-        if (!plan.SameIndex && File.Exists(P(Mem))) {
-            string curMem = CascHash.Sha256File(P(Mem));
-            if (curMem != plan.CacheSig) {
-                Atomic(savedDir + Mem, File.ReadAllBytes(P(Mem)), false);
-                if (plan.CacheSig == "absent") File.Delete(P(Mem));
-            }
-        }
-        if (!plan.SameIndex && plan.CacheSig != "absent") {
-            Atomic(Mem, File.ReadAllBytes(P(BackupDir + Mem)), true);
-            Need(CascHash.Sha256File(P(Mem)) == plan.CacheSig, "恢复 shmem 校验失败。");
-        }
-
-        progress(55, "正在移除本补丁新增的资源文件…");
-        foreach (var kv in plan.NewFiles) {
-            if (kv.Key == Build || (plan.SameIndex && IsIndex(kv.Key))) continue;
-            string p = P(kv.Key);
-            if (!File.Exists(p)) continue;
-            if (CascHash.Sha256File(p) == kv.Value) {
-                File.Delete(p);
-            } else throw new InvalidOperationException("还原期间文件已改变，保留原位："+kv.Key);
-            if (kv.Key.StartsWith("Data/config/", StringComparison.OrdinalIgnoreCase)) {
-                string parent = Path.GetDirectoryName(p);
-                for (int d = 0; d < 2 && !string.IsNullOrEmpty(parent) && Directory.Exists(parent); d++) {
-                    if (!Directory.EnumerateFileSystemEntries(parent).Any()) Directory.Delete(parent, false);
-                    parent = Path.GetDirectoryName(parent);
+            SaveState("restoring");
+            string restoringMarker=CascHash.Sha256File(P(Journal));
+            PublishOriginal(Build,plan,pins);
+            foreach(string rel in plan.OrigFiles.Keys.Where(IsIndex))PublishOriginal(rel,plan,pins);
+            string savedDir=BackupDir+"keep-"+Guid.NewGuid().ToString("N")+"/";
+            if (!plan.SameIndex && File.Exists(P(Mem))) {
+                string curMem = CascHash.Sha256File(P(Mem));
+                if (curMem != plan.CacheSig) {
+                    Atomic(savedDir + Mem, File.ReadAllBytes(P(Mem)), false);
+                    if (plan.CacheSig == "absent") File.Delete(P(Mem));
                 }
             }
-        }
+            if (!plan.SameIndex && plan.CacheSig != "absent") {
+                Atomic(Mem, File.ReadAllBytes(P(BackupDir + Mem)), true);
+                Need(CascHash.Sha256File(P(Mem)) == plan.CacheSig, "恢复 shmem 校验失败。");
+            }
 
-        if (Partial && (!plan.PriorAddon || phase=="installed" && !HasPending)) {
-            try { RemoveAddon(); } catch { }
+            progress(55,"正在回读英文构建并核对分卷引用…");
+            Idle();CheckNoDownloads();
+            GuardRestoreIndexes(plan);
+            Need(CascHash.Sha256File(P(Journal))==restoringMarker,"还原期间事务记录已变化。");
+            if(plan.SameIndex)CheckRestored(plan);
+            foreach(var kv in plan.NewFiles) {
+                if(kv.Key==Build || (plan.SameIndex && IsIndex(kv.Key)))continue;
+                RemoveOwned(kv.Key,kv.Value);
+            }
+            string warning="";
+            if(Partial && (!plan.PriorAddon || phase=="installed" && !HasPending)){
+                try{RemoveAddon();}catch(Exception e){warning=" 已保留提示插件。"+e.Message;}
+            }
+            ClearStage(plan.NewFiles.Keys);
+            progress(95,"正在独立回读英文索引、配置与核心资源…");
+            CheckRestored(plan);
+            Need(CascHash.Sha256File(P(Journal))==restoringMarker,"还原期间事务记录已变化。");
+            EndTransaction();
+            Result=(HasPending || Installed ? "已撤回本次操作，请继续核对上一阶段记录。" :
+                (plan.Volumes.Count>0?"已还原英文，构建、索引及原分卷摘要核对通过。":"已还原旧版英文构建并核对核心资源。旧记录没有原分卷摘要。"))+warning;
         }
-
-        foreach (var kv in plan.OrigFiles) {
-            Need(File.Exists(P(kv.Key)) && CascHash.Sha256File(P(kv.Key)) == kv.Value, "还原后原版文件核对失败: " + kv.Key);
-        }
-        ClearStage(plan.NewFiles.Keys);
-        EndTransaction();
-        Result = "已完整还原为英文原版客户端（个人配置与角色存档均保留）。";
     }
 
     public void Run(string action) {

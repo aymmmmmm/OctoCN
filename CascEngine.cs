@@ -373,7 +373,7 @@ internal sealed class CascStoreReader : IDisposable {
     readonly Dictionary<int, FileStream> openVolumes = new Dictionary<int, FileStream>();
 
     readonly string sourceArchives;
-    public CascStoreReader(string rootDir, bool preferZhDonor = false,string fallback=null) {
+    public CascStoreReader(string rootDir, bool preferZhDonor = false,string fallback=null,bool backupView=false) {
         sourceArchives=fallback;
         RootDir = Path.GetFullPath(rootDir).TrimEnd('\\');
         string infoPath = Path.Combine(RootDir, ".build.info");
@@ -422,6 +422,7 @@ internal sealed class CascStoreReader : IDisposable {
         if (!Regex.IsMatch(BuildKey, "^[0-9a-f]{32}$"))
             throw new InvalidOperationException("Build Key 格式无效。");
         string cfgPath = Path.Combine(RootDir, "Data", "config", BuildKey.Substring(0, 2), BuildKey.Substring(2, 2), BuildKey);
+        if(backupView) cfgPath=Path.Combine(fallback,"Data","config",BuildKey.Substring(0,2),BuildKey.Substring(2,2),BuildKey);
         if (File.Exists(cfgPath)) {
             BuildConfigBytes = File.ReadAllBytes(cfgPath);
             if (CascHash.Hex(CascHash.Md5(BuildConfigBytes)) != BuildKey)
