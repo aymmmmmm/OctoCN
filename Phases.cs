@@ -192,6 +192,7 @@ internal static class Phases {
         Columns();
         var legacyRoot=Path.GetFullPath("control/cases");
         var legacyApp=new Installer(legacyRoot,Path.GetFullPath("fixture.pkg"),null);
+        Assert(legacyApp.EntryForWindow(true)==EntryMode.Legacy,"older transaction");
         legacyApp.Run("restore");
         Assert(!File.Exists(legacyRoot+"/OctoCN-Community553/active.txt") &&
                Directory.GetFiles(legacyRoot+"/Data/data","*.idx").Length==16 &&
@@ -248,7 +249,44 @@ internal static class Phases {
         File.WriteAllBytes(info,original);
         a.Run("restore");
         Assert(!File.Exists(active)&&File.ReadAllBytes(idxdir+"shmem").SequenceEqual(mem)&&first.All(e=>File.ReadAllBytes(e.Key).SequenceEqual(e.Value)),"same-version official reset");
+        Assert(a.EntryForWindow(true)==EntryMode.Fresh,"successful restore unlocks installation");
+        int prompts=0;
+        bool accept=false;
+        a.ConfirmRetry=question=>{prompts++; return accept;};
+        a.Run("auto");
+        Assert(prompts==0,"first loss must not block");
+        foreach(var entry in first)File.WriteAllBytes(entry.Key,entry.Value);
+        File.WriteAllBytes(info,original);
+        Reject(()=>a.Run("auto"));
+        Assert(a.EntryForWindow(true)==EntryMode.Lost,"same build rollback is not a new release");
+        Assert(File.Exists(active)&&prompts==0,"unresolved reset must require restore");
+        a.Run("restore");
+        string history=root+"/OctoCN-Community5512/resets/";
+        var evidence=Directory.GetFiles(history,"*.txt",SearchOption.AllDirectories).ToDictionary(f=>f,File.ReadAllBytes);
+        Assert(a.EntryForWindow(true)==EntryMode.Fresh,"two receipts should not block");
+        Assert(evidence.Count==2,"two loss receipts");
+        Func<bool> intact=()=>!File.Exists(active)&&!File.Exists(pending)&&File.ReadAllBytes(info).SequenceEqual(original)
+            &&first.All(e=>File.ReadAllBytes(e.Key).SequenceEqual(e.Value))&&File.ReadAllBytes(idxdir+"shmem").SequenceEqual(mem)
+            &&evidence.All(e=>File.ReadAllBytes(e.Key).SequenceEqual(e.Value));
+        a.Run("inspect");
+        Assert(intact() && prompts==0 && a.Result.Contains("手动确认"),"inspection after two losses");
+        Reject(()=>new Installer(root,Path.GetFullPath("fixture.pkg"),null){TextOnly=true}.Run("auto"));
+        Assert(intact(),"unattended write");
+        try {a.Run("auto"); throw new Exception("unexpected automatic retry");} catch(OperationCanceledException){}
+        Assert(prompts==1 && intact(),"cancel must not alter originals");
+        accept=true;
+        File.WriteAllBytes(before.Key,noRoom);
+        Reject(()=>a.Run("auto"));
+        Assert(!File.Exists(active)&&File.ReadAllBytes(before.Key).SequenceEqual(noRoom),"retry must preserve capacity guard");
+        File.WriteAllBytes(before.Key,before.Value);
+        int issued=prompts;
+        a.Run("auto");a.VerifyLive();
+        a.Run("restore");
+        Assert(prompts==issued+1 && intact() && Directory.GetFiles(history,"*.txt",SearchOption.AllDirectories).Length==2,"confirmed retry and restore");
         a.Run("auto");marker=File.ReadAllText(active);
+        Assert(prompts==issued+2,"approval must not carry over");
+        a.ConfirmRetry=q=>{throw new Exception("approval leaked to new build");};
+        Console.WriteLine("two losses: inspect, cancel, no unattended writes, guarded retry, restore, fresh consent OK");
         // A restart with no cache must choose the same sixteen files.
         File.Delete(idxdir+"shmem");a.VerifyLive();
         Console.WriteLine("same-version repair, foreign file and cache reset OK");
@@ -260,6 +298,7 @@ internal static class Phases {
         Reject(()=>a.Run("auto"));Assert(File.ReadAllText(active)==marker,"metadata reset");
         for(int k=2;k<=3;k++){
             Make(root,k); original=File.ReadAllBytes(info);
+            Assert(a.EntryForWindow(true)==EntryMode.Update,"new phase must be upgradeable");
             var official=Directory.GetFiles(root+"/Data/data","*"+(k*4).ToString("x8")+".idx").ToDictionary(f=>f,File.ReadAllBytes);
             Func<bool> clean=()=>File.ReadAllBytes(info).SequenceEqual(original)&&official.All(e=>File.ReadAllBytes(e.Key).SequenceEqual(e.Value));
             if(k==2){
@@ -287,6 +326,7 @@ internal static class Phases {
             }
             a.Run("inspect"); Assert(clean() && File.ReadAllText(active)==marker,"read-only inspection");
             a.Run("auto");Assert(File.ReadAllText(active)!=marker&&!File.Exists(pending),"commit");
+            Assert(a.EntryForWindow(true)==EntryMode.Active,"new phase active");
             marker=File.ReadAllText(active);
             Assert(File.ReadAllText(Path.GetDirectoryName(active)+"/backups/"+marker.Split('\n')[0].Trim()+"/changes.txt").Contains("变化\t982459"),"delta report");
             Console.WriteLine("phase "+k+" installed");

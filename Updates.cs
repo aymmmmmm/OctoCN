@@ -12,9 +12,11 @@ internal sealed partial class Installer {
         Need(dirs.Length<=1,"检测到多个版本的活动记录。为防止交叉还原，已停止写入。");
         if(dirs.Length==1)storeDir=dirs[0];
     }
+    bool DownloadPending(){
+        return Directory.GetFiles(P("Data/data"),"*.part").Length!=0 || Directory.GetFiles(Root,"*.part").Length!=0;
+    }
     void CheckNoDownloads(){
-        Need(Directory.GetFiles(P("Data/data"),"*.part").Length==0 &&
-             Directory.GetFiles(Root,"*.part").Length==0,"检测到 .part 下载临时文件，请先完成启动器更新。");
+        Need(!DownloadPending(),"检测到 .part 下载临时文件，请先完成启动器更新。");
     }
     sealed class UpgradeState {
         public string Marker, Info,Key, OldDir;
@@ -171,7 +173,7 @@ internal sealed partial class Installer {
         var plan=LoadPlan();
         VerifyBackupFiles(plan);
         upgrade=InspectUpdatedBase(plan);
-        Need(upgrade.Key!=plan.BaseKey,"同一构建的元数据已变化，请先点「还原英文」清理旧记录。");
+        if(upgrade.Key==plan.BaseKey)RequireRestore("同一构建的元数据已变化，请先点「还原英文」清理旧记录。");
     }
     void VerifySnapshot(CascStoreReader live,UpgradeState u) {
         Need(CascHash.Sha256File(P(Build))==u.Info && live.BuildKey==u.Key,"准备期间版本已改变。");

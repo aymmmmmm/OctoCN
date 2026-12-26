@@ -89,14 +89,19 @@ internal sealed partial class Installer {
             return files.Count(f=>Regex.IsMatch(Path.GetFileName(f),@"^[a-f0-9]{32}\.txt\z"));
         }catch(DirectoryNotFoundException){return 0;}
     }
-    public bool RetryPaused(){
-        return (Directory.Exists(P(Store+"/resets")) || Directory.Exists(P(V5511+"/resets")) || Directory.Exists(P(V5510+"/resets")) || Directory.Exists(P(V559+"/resets")) || Directory.Exists(P(V558+"/resets")) || Directory.Exists(P(V557+"/resets"))) && File.Exists(P(Build)) && ResetCount(CascStoreReader.ActiveBuildKey(Root))>=2;
-    }
-    const string Paused="同一构建已两次失去中文，暂停原生重装，避免反复下载。请使用「仅装提示」或等待新的官方资源构建。";
-    void AllowNative(string key){
+    internal Func<string,bool> ConfirmRetry;
+    const string RetryAdvice="同一构建的中文曾多次失效。检查通过后可手动确认重装，启动器可能再次下载原版文件。";
+    void NoteHistory(string key){
         int n=ResetCount(key);
-        Need(n<2,Paused);
-        if(n==1)riskNote+="同构建已失效一次，本次为最后一次原生重试。\r\n";
+        if(n>0)riskNote+=(n>=2?RetryAdvice:"同一构建的中文曾失效一次，可继续安装。")+"\r\n";
+    }
+    void ConfirmHistory(string key){
+        int n=ResetCount(key);
+        if(n<2)return;
+        string question="当前构建有 "+n+" 次中文失效记录。启动器可能再次下载原版文件，导致中文失效。\n\n"+
+            "是否继续本次安装？选「否」将保留当前文件。若反复下载，建议改用「仅装提示」。";
+        if(ConfirmRetry==null || !ConfirmRetry(question))
+            throw new OperationCanceledException("本次重装未确认，未写入汉化文件。");
     }
     string LostFiles(TransactionPlan plan){
         if((storeDir!=Store && storeDir!=V5511 && storeDir!=V5510 && storeDir!=V559 && storeDir!=V558) || HasPending || !plan.SameIndex || plan.BaseKey==null || MetadataOnlyTest)return "";
@@ -114,7 +119,7 @@ internal sealed partial class Installer {
         if(evidence=="" || (storeDir!=Store && storeDir!=V5511 && storeDir!=V5510 && storeDir!=V559 && storeDir!=V558) || HasPending || MetadataOnlyTest)return "";
         var rel=ResetDir(plan.BaseKey)+transaction+".txt";
         if(!File.Exists(P(rel)))Atomic(rel,Encoding.UTF8.GetBytes(DateTime.UtcNow.ToString("o")+"\n"+evidence+"\n"+Components()),false);
-        return ResetCount(plan.BaseKey)>=2 ? "\r\n"+Paused : "\r\n同构建首次失效，可再尝试一次原生安装。";
+        return ResetCount(plan.BaseKey)>=2 ? "\r\n"+RetryAdvice : "\r\n同构建首次失效，可重新安装中文。";
     }
     void CheckLoss(bool changed){
         if(!Installed || ReadState()!="installed")return;
@@ -124,8 +129,8 @@ internal sealed partial class Installer {
         string reason=LostFiles(plan);
         if(reason=="")return;
         int n=ResetCount(plan.BaseKey)+(File.Exists(P(ResetDir(plan.BaseKey)+transaction+".txt"))?0:1);
-        throw new InvalidOperationException("检测到同构建中文失效（"+reason.Split('\n')[0]+"）。请先点「还原英文」清理本次记录。"+
-            (n>=2?Paused:"首次失效，可再重装一次。"));
+        RequireRestore("检测到同构建中文失效（"+reason.Split('\n')[0]+"）。请先点「还原英文」清理本次记录。"+
+            (n>=2?RetryAdvice:"核对通过后可重新安装中文。"));
     }
     // Fast active check of rollback inputs. Restore still verifies every volume digest.
     void CheckRecoveryInputs(TransactionPlan plan){

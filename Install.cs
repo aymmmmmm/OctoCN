@@ -197,6 +197,11 @@ internal sealed partial class Installer {
     public int FontMode=0;
     public bool PluginLocale=true;
     public string Result = "";
+    internal bool NeedsRestore, Unsupported;
+    void RequireRestore(string reason) {
+        NeedsRestore=true;
+        throw new InvalidOperationException(reason);
+    }
     string transaction;
 
     string BackupDir { get { return storeDir + "/backups/" + transaction + "/"; } }
@@ -295,7 +300,7 @@ internal sealed partial class Installer {
 
     byte[] ReadStubAndVerifyPayload(FileStream fs) {
         long stubLen = fs.Length - Map.PayloadSize;
-        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.12 安装包运行此操作。");
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.12.2 安装包运行此操作。");
         fs.Position = 0;
         byte[] stub = new byte[(int)stubLen];
         Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
@@ -364,7 +369,7 @@ internal sealed partial class Installer {
         foreach (string s in LegacyStores) {
             if (File.Exists(P(s + "/active.txt")) || File.Exists(P(s + "/pending.txt"))) {
                 string label = s.Replace("OctoCN-Community", "");
-                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.12。");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.12.2。");
             }
         }
     }
@@ -1103,7 +1108,7 @@ internal sealed partial class Installer {
             using (var baseStore = new CascStoreReader(Root, false)) {
                 if(superseded) VerifySnapshot(baseStore,upgrade);
                 CheckBaseIndexes(baseStore,null,true);
-                AllowNative(baseStore.BuildKey);
+                NoteHistory(baseStore.BuildKey);
                 VerifyEnglishCore(baseStore);
                 progress(10, "正在预演本机 252 张数据表与 45 份界面脚本动态合入…");
                 var mp = BuildDynamicMergePlan(baseStore, native, false);
@@ -1121,6 +1126,7 @@ internal sealed partial class Installer {
                            "，实际挂载数在安装后显示")
                         : "未选战网目录（将使用内置中文数据表与界面词库，贴图保留英文原图）");
 
+                Unsupported=!mp.ContainerSupported;
                 if(mp.ContainerSupported && (mp.PassthroughEnglishDb2Tables>0 || mp.SkippedUiScripts>0 || mp.CoveredFonts<4 || !mp.DynamicTooltip))riskNote+="部分兼容，未匹配内容保留原文。\r\n";
                 if (superseded && !mp.ContainerSupported) {
                     Result="检测到新构建，当前资源不支持重装，已保留原记录。\r\n"+octoLine;
@@ -1162,13 +1168,14 @@ internal sealed partial class Installer {
             catch (InvalidDataException ex) { throw new InvalidOperationException("原生资源不兼容，请选择「仅装提示」。"+ex.Message); }
             using (var probeBase = probe) {
                 CheckBaseIndexes(probeBase,null,true);
-                AllowNative(probeBase.BuildKey);
                 VerifyEnglishCore(probeBase);
                 var checkPlan = BuildDynamicMergePlan(probeBase, native, false);
                 if (!checkPlan.ContainerSupported) {
+                    Unsupported=true;
                     Need(!updating,"当前版本不适合原生安装，已保留旧事务。"+checkPlan.IncompatReason);
                     throw new InvalidOperationException("原生资源不兼容，请选择「仅装提示」。"+checkPlan.IncompatReason);
                 }
+                ConfirmHistory(probeBase.BuildKey);
             }
 
             if (Partial) CheckAddonIntact();
@@ -1249,7 +1256,6 @@ internal sealed partial class Installer {
             oldGens = (uint[])baseStore.ActiveIdxGenerations.Clone();
             origBuildHash = CascHash.Sha256File(P(Build));
             Need(checkedBuildHash==origBuildHash && CascStoreReader.ActiveBuildKey(Root)==baseStore.BuildKey,"预检后构建已改变，请重新检查。");
-            Need(ResetCount(baseStore.BuildKey)<2,Paused);
 
             PinOriginal(baseStore,inputs,planLines,null);
             Idle();CheckNoDownloads();
@@ -1816,7 +1822,7 @@ internal sealed partial class Installer {
                 try { locked = gate.WaitOne(0); } catch (AbandonedMutexException) { locked = true; }
                 Need(locked, "另一项安装或还原操作正在进行中。");
                 Idle();
-                storeDir=Store; upgrade=null;
+                storeDir=Store; upgrade=null; NeedsRestore=Unsupported=false;
                 if(!MetadataOnlyTest && action!="compat")CacheGuard.CheckLocks(P("Data/data"));
                 if(action=="restore") { SelectRecoveryStore(); ReattachLegacy(); }
                 if(HasPending && action!="restore") throw new InvalidOperationException("检测到中断的重装，请先点击还原英文，撤回本次未完成的操作。");

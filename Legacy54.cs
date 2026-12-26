@@ -78,12 +78,12 @@ internal sealed partial class Installer {
     }
     void CheckLegacy54(){
         if(!Installed){
-            Need(OrphanIn(V54)==null,"发现可核对的 5.4 残留分卷或索引，请先点「还原英文」清理旧事务。");
-            Need(OrphanIn(V5511)==null,"发现 5.5.11 残留，请先点「还原英文」核对旧记录。");
-            Need(OrphanIn(V5510)==null,"发现 5.5.10 残留，请先点「还原英文」核对旧记录。");
-            Need(OrphanIn(V559)==null,"发现 5.5.9 残留，请先点「还原英文」核对并清理旧事务。");
-            Need(OrphanIn(Store)==null,"发现 5.5.12 残留，请先点「还原英文」核对并清理旧事务。");
-            Need(OrphanIn(V558)==null,"发现 5.5.8 残留，请先点「还原英文」核对并清理旧事务。");
+            if(OrphanIn(V54)!=null)RequireRestore("发现可核对的 5.4 残留分卷或索引，请先点「还原英文」清理旧事务。");
+            if(OrphanIn(V5511)!=null)RequireRestore("发现 5.5.11 残留，请先点「还原英文」核对旧记录。");
+            if(OrphanIn(V5510)!=null)RequireRestore("发现 5.5.10 残留，请先点「还原英文」核对旧记录。");
+            if(OrphanIn(V559)!=null)RequireRestore("发现 5.5.9 残留，请先点「还原英文」核对并清理旧事务。");
+            if(OrphanIn(Store)!=null)RequireRestore("发现 5.5.12 残留，请先点「还原英文」核对并清理旧事务。");
+            if(OrphanIn(V558)!=null)RequireRestore("发现 5.5.8 残留，请先点「还原英文」核对并清理旧事务。");
         }
         if(File.Exists(P(LegacyProfile)) || File.Exists(P("启动中文5.4.cmd")))
             riskNote+="发现旧版独立语言配置或启动入口，已保留。请使用官方启动器。\r\n";
