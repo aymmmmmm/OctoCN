@@ -8,13 +8,13 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("OctoCN 简体中文安装工具 (热更自适应原生版)")]
 [assembly: AssemblyDescription("OctoWoW Forever Hotfix-Resilient Native Simplified Chinese")]
-[assembly: AssemblyVersion("5.5.6.0")]
-[assembly: AssemblyFileVersion("5.5.6.0")]
+[assembly: AssemblyVersion("5.5.7.0")]
+[assembly: AssemblyFileVersion("5.5.7.0")]
 
 internal sealed class Window : Form {
     static readonly Color Gold = Color.FromArgb(255, 189, 85), TextWhite = Color.FromArgb(241, 244, 248),
         Dim = Color.FromArgb(181, 192, 209), Slate = Color.FromArgb(47, 60, 80);
-    static readonly string Title = "OctoCN  /  简体中文 5.5.6（热更自适应原生版）";
+    static readonly string Title = "OctoCN  /  简体中文 5.5.7（热更自适应原生版）";
 
     readonly string source;
     readonly TextBox path;
@@ -89,7 +89,7 @@ internal sealed class Window : Form {
     Button compat;
     readonly CheckBox art = new CheckBox(); 
     bool Interrupted() {return File.Exists(Path.Combine(Normalize(path.Text), Installer.Store, "pending.txt"));}
-    bool Older() {return Installer.Recoverable.Skip(1).Any(n=>File.Exists(Path.Combine(Normalize(path.Text),n,"active.txt")));}
+    bool Older() {return Installer.Recoverable.Skip(1).Any(n=>File.Exists(Path.Combine(Normalize(path.Text),n,"active.txt")) || File.Exists(Path.Combine(Normalize(path.Text),n,"pending.txt")));}
     bool Partial() { return Directory.Exists(Path.Combine(Normalize(path.Text), Installer.Addon)); }
     bool RawStateExists() { return File.Exists(Path.Combine(Normalize(path.Text), Installer.Store, "active.txt")); }
     bool Superseded() {
@@ -122,12 +122,23 @@ internal sealed class Window : Form {
             hint.Text=interrupted?"上次重装中断，请点击还原英文。只撤回未完成的事务。":"检测到旧版汉化，请先点击还原英文，完成后再安装新版。";
             return;
         }
+        if(valid && !active && !working){
+            try{
+                var inspector=new Installer(Normalize(path.Text),source,null);
+                if(inspector.RetryPaused()){
+                    install.Enabled=false;
+                    install.Text="已暂停重装";
+                    hint.Text="同构建已两次失效。可使用「仅装提示」，官方更换构建后请重新检查。";
+                    return;
+                }
+            } catch(IOException){} catch(UnauthorizedAccessException){} catch(InvalidOperationException){}
+        }
         hint.Text = active
             ? "检测到安装记录。点击「检查中文」核验当前资源、构建和索引。"
             : superseded
                 ? "构建已变化。请先检查文件。若启动器补回原版，请先还原英文。"
                 : partial
-                    ? "检测到已装兼容提示插件。点击「升级为原生中文」可直接切换为原生简体中文。"
+                    ? "检测到已装兼容提示插件。请先点击「检查文件」确认是否支持原生安装。"
                     : "按表结构与行 ID 动态合入原生中文：按当前客户端合并，新增或改动内容自动保留新版原文。";
     }
 
@@ -179,7 +190,7 @@ internal sealed class Window : Form {
 
         } catch (Exception e) {
             bar.Value = 0;
-            details.Text = "操作未完成，请查看弹窗提示。";
+            details.Text = e.Message;
             MessageBox.Show(this, e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         } finally {
             working = false;
@@ -195,9 +206,9 @@ internal sealed class Window : Form {
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(674, 514);
 
-        Caption("OCTOCN    /    FOREVER    •    5.5.6 HOTFIX-RESILIENT NATIVE", 28, 22, 585, 24, 10, Gold, true);
+        Caption("OCTOCN    /    FOREVER    •    5.5.7 HOTFIX-RESILIENT NATIVE", 28, 22, 585, 24, 10, Gold, true);
         Caption("简体中文补丁", 26, 52, 415, 51, 24, TextWhite, true);
-        Caption("5.5.6  /  热更自适应版", 435, 67, 215, 32, 11, Gold, true);
+        Caption("5.5.7  /  热更自适应版", 435, 67, 215, 32, 11, Gold, true);
         Caption("选择 OctoWoW Forever 游戏根目录（内含 Data 和 _forever_ 文件夹）", 29, 122, 610, 29, 10, Dim, false);
 
         path = new TextBox {

@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 internal sealed partial class Installer {
-    public static readonly string[] Recoverable={Store,"OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
+    public static readonly string[] Recoverable={Store,"OctoCN-Community556","OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
     void SelectRecoveryStore(){
         var dirs=Recoverable.Where(d=>File.Exists(P(d+"/active.txt")) || File.Exists(P(d+"/pending.txt"))).ToArray();
         Need(dirs.Length<=1,"检测到多个版本的活动记录。为防止交叉还原，已停止写入。");
@@ -134,6 +134,7 @@ internal sealed partial class Installer {
         var plan=LoadPlan();
         VerifyBackupFiles(plan);
         upgrade=InspectUpdatedBase(plan);
+        Need(upgrade.Key!=plan.BaseKey,"同一构建的元数据已变化，请先点「还原英文」清理旧记录。");
     }
     void VerifySnapshot(CascStoreReader live,UpgradeState u) {
         Need(CascHash.Sha256File(P(Build))==u.Info && live.BuildKey==u.Key,"准备期间版本已改变。");
@@ -204,6 +205,7 @@ internal sealed partial class Installer {
             VerifyEnglishCore(live);
         }
         Need(CascHash.Sha256File(P(Journal))==u.Marker,"活动记录发生变化。");
+        if(u.Key==plan.BaseKey && ReadState()=="installed")warning+=RecordLoss(plan,"same key, metadata and indexes replaced");
         EndTransaction();
         }
         Result="已保留当前官方构建及索引，未写回旧版本。隔离旧文件 "+count+"/"+u.Retired.Count+" 个。"+warning;

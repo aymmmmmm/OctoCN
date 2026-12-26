@@ -167,7 +167,7 @@ internal sealed class NativePayloadData {
 }
 
 internal sealed partial class Installer {
-    public const string Store = "OctoCN-Community556", Manager = "OctoCN-556.exe";
+    public const string Store = "OctoCN-Community557", Manager = "OctoCN-557.exe";
     public const string Addon = "_forever_/Interface/AddOns/OctoCN53";
     const string Toc = "OctoCN53.toc", Lua = "Names.lua";
     const string Build = ".build.info", Mem = "Data/data/shmem", Wtf = "_forever_/WTF/Config.wtf";
@@ -176,7 +176,7 @@ internal sealed partial class Installer {
     string Pending {get{return storeDir+"/pending.txt";}}
     bool HasPending {get{return File.Exists(P(Pending));}}
     string Journal {get{return HasPending?Pending:State;}}
-    public static readonly string[] Links = { "还原英文5.5.6.cmd" };
+    public static readonly string[] Links = { "还原英文5.5.7.cmd" };
 
     static readonly string[] LegacyStores = {
         "OctoCN-Community41", "OctoCN-Community50", "OctoCN-Community501", "OctoCN-Community502",
@@ -184,7 +184,7 @@ internal sealed partial class Installer {
         "OctoCN-Community507", "OctoCN-Community508", "OctoCN-Community509", "OctoCN-Community510",
         "OctoCN-Community5100", "OctoCN-Community511", "OctoCN-Community512", "OctoCN-Community513",
         "OctoCN-Community514", "OctoCN-Community515", "OctoCN-Community516", "OctoCN-Community520",
-        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555"
+        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555", "OctoCN-Community556"
     };
 
     static readonly Encoding Latin = Encoding.GetEncoding(28591);
@@ -293,7 +293,7 @@ internal sealed partial class Installer {
 
     byte[] ReadStubAndVerifyPayload(FileStream fs) {
         long stubLen = fs.Length - Map.PayloadSize;
-        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.6 安装包运行此操作。");
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.7 安装包运行此操作。");
         fs.Position = 0;
         byte[] stub = new byte[(int)stubLen];
         Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
@@ -359,9 +359,9 @@ internal sealed partial class Installer {
         }
         Need(!File.Exists(P("OctoCN_70938/active.json")), "检测到旧开发版汉化记录，请先用原来的还原入口恢复英文。");
         foreach (string s in LegacyStores) {
-            if (File.Exists(P(s + "/active.txt"))) {
+            if (File.Exists(P(s + "/active.txt")) || File.Exists(P(s + "/pending.txt"))) {
                 string label = s.Replace("OctoCN-Community", "");
-                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.6。");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.7。");
             }
         }
     }
@@ -413,12 +413,6 @@ internal sealed partial class Installer {
                 Directory.Delete(tmp);
             }
         }
-    }
-
-    void InstallAddonFallback(byte[] compatNames, string reason) {
-        Idle();
-        EnsureSupplementAddon(compatNames);
-        Result = "底层 CASC 容器格式不兼容（" + reason + "），已自动安装兼容中文提示插件。\r\n请从 Octo 启动器进入游戏并启用 OctoCN53。";
     }
 
     // The optional asset list is not a type guarantee. Never route foreign DB2,
@@ -1068,6 +1062,7 @@ internal sealed partial class Installer {
     void InspectOnly() {
         RootCheck();
         bool superseded = IsSupersededByLauncherUpdate();
+        CheckLoss(superseded);
         if(superseded) PrepareUpgrade();
         if (Installed && !superseded) {
             VerifyLive();
@@ -1083,6 +1078,8 @@ internal sealed partial class Installer {
             using (var baseStore = new CascStoreReader(Root, false)) {
                 if(superseded) VerifySnapshot(baseStore,upgrade);
                 CheckBaseIndexes(baseStore);
+                AllowNative(baseStore.BuildKey);
+                VerifyEnglishCore(baseStore);
                 progress(10, "正在预演本机 252 张数据表与 45 份界面脚本动态合入…");
                 var mp = BuildDynamicMergePlan(baseStore, native, false);
                 var donorSum = ProbeDonor(native, progress);
@@ -1099,17 +1096,18 @@ internal sealed partial class Installer {
                            "，实际挂载数在安装后显示")
                         : "未选战网目录（将使用内置中文数据表与界面词库，贴图保留英文原图）");
 
+                if(mp.ContainerSupported && (mp.PassthroughEnglishDb2Tables>0 || mp.SkippedUiScripts>0 || mp.Fonts<4 || !mp.DynamicTooltip))riskNote+="部分兼容，未匹配内容保留原文。\r\n";
                 if (superseded && !mp.ContainerSupported) {
                     Result="检测到新构建，当前资源不支持重装，已保留原记录。\r\n"+octoLine;
                 } else if (superseded) {
                     Result = "检测到新构建，合入预检通过。索引容量将在暂存阶段核对。\r\n" + octoLine + "\r\n" + donorLine;
+                } else if (!mp.ContainerSupported) {
+                    Result="不支持原生安装，请选择「仅装提示」。"+octoLine;
                 } else if (Partial) {
                     CheckAddonIntact();
                     Result = "当前已安装兼容提示插件，可直接升级为【原生简体中文】。\r\n" + octoLine + "\r\n" + donorLine;
                 } else {
-                    Result = (mp.ContainerSupported
-                        ? "中文合入预检通过。索引容量将在暂存阶段核对，空间不足时停止安装。"
-                        : "检查完成：底层容器版本变化，将安装兼容中文提示插件。") +
+                    Result = "中文合入预检通过。索引容量将在暂存阶段核对，空间不足时停止安装。" +
                         "\r\n" + octoLine + "\r\n" + donorLine;
                 }
             }
@@ -1119,6 +1117,7 @@ internal sealed partial class Installer {
     void AutoInstall() {
         RootCheck();
         bool updating=IsSupersededByLauncherUpdate();
+        CheckLoss(updating);
         if (!updating && Installed) {
             VerifyLive();
             Result = "原生简体中文已安装，校验通过。";
@@ -1132,16 +1131,18 @@ internal sealed partial class Installer {
             ReadPayloadSections(fs, true, out compatNames, out native);
 
             if(updating) PrepareUpgrade();
+            checkedBuildHash=CascHash.Sha256File(P(Build));
             CascStoreReader probe;
             try { probe = new CascStoreReader(Root,false); }
-            catch (InvalidDataException ex) { if(updating) throw; InstallAddonFallback(compatNames,ex.Message); return; }
+            catch (InvalidDataException ex) { throw new InvalidOperationException("原生资源不兼容，请选择「仅装提示」。"+ex.Message); }
             using (var probeBase = probe) {
                 CheckBaseIndexes(probeBase);
+                AllowNative(probeBase.BuildKey);
+                VerifyEnglishCore(probeBase);
                 var checkPlan = BuildDynamicMergePlan(probeBase, native, false);
                 if (!checkPlan.ContainerSupported) {
                     Need(!updating,"当前版本不适合原生安装，已保留旧事务。"+checkPlan.IncompatReason);
-                    InstallAddonFallback(compatNames, checkPlan.IncompatReason);
-                    return;
+                    throw new InvalidOperationException("原生资源不兼容，请选择「仅装提示」。"+checkPlan.IncompatReason);
                 }
             }
 
@@ -1188,6 +1189,8 @@ internal sealed partial class Installer {
             CheckBaseIndexes(baseStore);
             oldGens = (uint[])baseStore.ActiveIdxGenerations.Clone();
             origBuildHash = CascHash.Sha256File(P(Build));
+            Need(checkedBuildHash==origBuildHash && CascStoreReader.ActiveBuildKey(Root)==baseStore.BuildKey,"预检后构建已改变，请重新检查。");
+            Need(ResetCount(baseStore.BuildKey)<2,Paused);
 
             PinOriginal(baseStore,inputs,planLines,null);
             Idle();CheckNoDownloads();
@@ -1229,6 +1232,7 @@ internal sealed partial class Installer {
                 progress(40, "正在按行 ID 动态合入 252 张数据表与 45 份界面脚本…");
                 mp = BuildDynamicMergePlan(baseStore, native, true);
                 Need(mp.ContainerSupported, "客户端容器检查未通过: " + mp.IncompatReason);
+                SaveEnvironment(baseStore,mp,planLines);
                 summaryLine = FormatMergeSummary(baseStore, mp);
 
                 var changedDb2AndAssets = mp.ChangedDb2AndAssets;
@@ -1403,6 +1407,7 @@ internal sealed partial class Installer {
                 Atomic(PlanRel, Encoding.UTF8.GetBytes(string.Join("\n", planLines) + "\n"), true);
                 if(reuseCfg) Atomic(StageDir+newCfgRel,newCfgBytes,false);
                 progress(83,"正在逐项验证暂存表、脚本、字体和贴图…");
+                CheckStage(LoadPlan());
                 VerifyInstalledCascReadback(stageFull);
                 if(reuseCfg) File.Delete(P(StageDir+newCfgRel));
             } catch {
@@ -1423,6 +1428,8 @@ internal sealed partial class Installer {
 
             CheckNoDownloads();
             ValidateBeforeSwitch(LoadPlan(),origBuildHash,origShmemSig);
+            CheckStage(LoadPlan());
+            StableComponents();
             WriteEntrypoints(stub, true);
             SaveState("installing");
 
@@ -1463,6 +1470,7 @@ internal sealed partial class Installer {
             }
 
             ClearStage(newFilesHashes.Keys);
+            StableComponents();
             SaveState("installed");
             string post=FinishUpgrade();
             try { Atomic(Store+"/last.txt",Encoding.ASCII.GetBytes(transaction),true); }
@@ -1621,6 +1629,7 @@ internal sealed partial class Installer {
         Need(Installed && ReadState() == "installed", "当前尚未完成原生安装，请先安装或执行还原。");
         var plan = LoadPlan();
         VerifyBackupFiles(plan);
+        CheckRecoveryInputs(plan);
         progress(35, "正在核对已安装的原生中文分卷与索引…");
         foreach (var kv in plan.NewFiles) {
             Need(File.Exists(P(kv.Key)) && CascHash.Sha256File(P(kv.Key)) == kv.Value,
@@ -1668,6 +1677,7 @@ internal sealed partial class Installer {
                 pins.Read(P(Mem));
                 CheckCache(plan.NewGens);
             }
+            string lossNotice=phase=="installed" ? RecordLoss(plan,LostFiles(plan)) : "";
             SaveState("restoring");
             string restoringMarker=CascHash.Sha256File(P(Journal));
             PublishOriginal(Build,plan,pins);
@@ -1704,7 +1714,7 @@ internal sealed partial class Installer {
             Need(CascHash.Sha256File(P(Journal))==restoringMarker,"还原期间事务记录已变化。");
             EndTransaction();
             Result=(HasPending || Installed ? "已撤回本次操作，请继续核对上一阶段记录。" :
-                (plan.Volumes.Count>0?"已还原英文，构建、索引及原分卷摘要核对通过。":"已还原旧版英文构建并核对核心资源。旧记录没有原分卷摘要。"))+warning;
+                (plan.Volumes.Count>0?"已还原英文，构建、索引及原分卷摘要核对通过。":"已还原旧版英文构建并核对核心资源。旧记录没有原分卷摘要。"))+warning+lossNotice;
         }
     }
 
@@ -1722,6 +1732,8 @@ internal sealed partial class Installer {
                 storeDir=Store; upgrade=null;
                 if(action=="restore") SelectRecoveryStore();
                 if(HasPending && action!="restore") throw new InvalidOperationException("检测到中断的重装，请先点击还原英文，撤回本次未完成的操作。");
+                riskNote="";
+                if(action=="inspect" || action=="check" || action=="auto" || action=="install")ObserveComponents();
                 if (action == "inspect" || action == "check") InspectOnly();
                 else if (action == "compat") {
                     RootCheck();
@@ -1739,7 +1751,11 @@ internal sealed partial class Installer {
                 else if (action == "restore") Restore();
 
                 else throw new ArgumentException("未知操作: " + action);
+                Result=riskNote+Result;
                 progress(100, "操作完成");
+            } catch(InvalidOperationException e) {
+                if(String.IsNullOrEmpty(riskNote))throw;
+                throw new InvalidOperationException(e.Message+"\r\n"+riskNote,e);
             } finally {
                 if (locked) gate.ReleaseMutex();
             }

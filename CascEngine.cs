@@ -373,7 +373,11 @@ internal sealed class CascStoreReader : IDisposable {
     readonly Dictionary<int, FileStream> openVolumes = new Dictionary<int, FileStream>();
 
     readonly string sourceArchives;
-    public CascStoreReader(string rootDir, bool preferZhDonor = false,string fallback=null,bool backupView=false) {
+    public CascStoreReader(string rootDir, bool preferZhDonor = false,string fallback=null,bool backupView=false) : this(rootDir,preferZhDonor,fallback,backupView,false) {}
+    public static string ActiveBuildKey(string rootDir) {
+        using(var metadata=new CascStoreReader(rootDir,false,null,false,true))return metadata.BuildKey;
+    }
+    private CascStoreReader(string rootDir,bool preferZhDonor,string fallback,bool backupView,bool headerOnly) {
         sourceArchives=fallback;
         RootDir = Path.GetFullPath(rootDir).TrimEnd('\\');
         string infoPath = Path.Combine(RootDir, ".build.info");
@@ -421,6 +425,7 @@ internal sealed class CascStoreReader : IDisposable {
 
         if (!Regex.IsMatch(BuildKey, "^[0-9a-f]{32}$"))
             throw new InvalidOperationException("Build Key 格式无效。");
+        if(headerOnly)return;
         string cfgPath = Path.Combine(RootDir, "Data", "config", BuildKey.Substring(0, 2), BuildKey.Substring(2, 2), BuildKey);
         if(backupView) cfgPath=Path.Combine(fallback,"Data","config",BuildKey.Substring(0,2),BuildKey.Substring(2,2),BuildKey);
         if (File.Exists(cfgPath)) {
@@ -481,7 +486,7 @@ internal sealed class CascStoreReader : IDisposable {
             if (buf.Length < 40 || buf[12] != 4 || buf[13] != 5 || buf[14] != 9 || buf[15] != 30)
                 throw new InvalidOperationException("资源索引格式不受支持: " + Path.GetFileName(pick.Path));
             int tableLen = BitConverter.ToInt32(buf, 32);
-            if (tableLen < 0 || tableLen % 18 != 0 || 40 + tableLen > buf.Length)
+            if (tableLen < 0 || tableLen % 18 != 0 || tableLen > buf.Length - 40)
                 throw new InvalidOperationException("资源索引损坏: " + Path.GetFileName(pick.Path));
 
             ActiveIdxRelPaths[b] = "Data/data/" + Path.GetFileName(pick.Path);
