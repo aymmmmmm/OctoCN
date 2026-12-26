@@ -85,12 +85,12 @@ internal sealed partial class Installer {
     }
     int ResetCount(string key){
         try {
-            var files=new[]{ResetDir(key),V559+"/resets/"+key+"/",V558+"/resets/"+key+"/",V557+"/resets/"+key+"/"}.Where(d=>Directory.Exists(P(d))).SelectMany(d=>Directory.GetFiles(P(d),"*.txt"));
+            var files=new[]{ResetDir(key),V5510+"/resets/"+key+"/",V559+"/resets/"+key+"/",V558+"/resets/"+key+"/",V557+"/resets/"+key+"/"}.Where(d=>Directory.Exists(P(d))).SelectMany(d=>Directory.GetFiles(P(d),"*.txt"));
             return files.Count(f=>Regex.IsMatch(Path.GetFileName(f),@"^[a-f0-9]{32}\.txt\z"));
         }catch(DirectoryNotFoundException){return 0;}
     }
     public bool RetryPaused(){
-        return (Directory.Exists(P(Store+"/resets")) || Directory.Exists(P(V559+"/resets")) || Directory.Exists(P(V558+"/resets")) || Directory.Exists(P(V557+"/resets"))) && File.Exists(P(Build)) && ResetCount(CascStoreReader.ActiveBuildKey(Root))>=2;
+        return (Directory.Exists(P(Store+"/resets")) || Directory.Exists(P(V5510+"/resets")) || Directory.Exists(P(V559+"/resets")) || Directory.Exists(P(V558+"/resets")) || Directory.Exists(P(V557+"/resets"))) && File.Exists(P(Build)) && ResetCount(CascStoreReader.ActiveBuildKey(Root))>=2;
     }
     const string Paused="同一构建已两次失去中文，暂停原生重装，避免反复下载。请使用「仅装提示」或等待新的官方资源构建。";
     void AllowNative(string key){
@@ -99,7 +99,7 @@ internal sealed partial class Installer {
         if(n==1)riskNote+="同构建已失效一次，本次为最后一次原生重试。\r\n";
     }
     string LostFiles(TransactionPlan plan){
-        if((storeDir!=Store && storeDir!=V559 && storeDir!=V558) || HasPending || !plan.SameIndex || plan.BaseKey==null || MetadataOnlyTest)return "";
+        if((storeDir!=Store && storeDir!=V5510 && storeDir!=V559 && storeDir!=V558) || HasPending || !plan.SameIndex || plan.BaseKey==null || MetadataOnlyTest)return "";
         var lost=new List<string>();
         foreach(var item in plan.NewFiles){
             var path=P(item.Key);
@@ -111,7 +111,7 @@ internal sealed partial class Installer {
         return String.Join("\n",lost);
     }
     string RecordLoss(TransactionPlan plan,string evidence){
-        if(evidence=="" || (storeDir!=Store && storeDir!=V559 && storeDir!=V558) || HasPending || MetadataOnlyTest)return "";
+        if(evidence=="" || (storeDir!=Store && storeDir!=V5510 && storeDir!=V559 && storeDir!=V558) || HasPending || MetadataOnlyTest)return "";
         var rel=ResetDir(plan.BaseKey)+transaction+".txt";
         if(!File.Exists(P(rel)))Atomic(rel,Encoding.UTF8.GetBytes(DateTime.UtcNow.ToString("o")+"\n"+evidence+"\n"+Components()),false);
         return ResetCount(plan.BaseKey)>=2 ? "\r\n"+Paused : "\r\n同构建首次失效，可再尝试一次原生安装。";

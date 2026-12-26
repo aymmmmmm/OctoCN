@@ -815,9 +815,15 @@ internal sealed class OverlayArchiveWriter : IDisposable {
     public readonly List<string> CreatedVolumeRelPaths = new List<string>();
     public readonly Dictionary<string, Tuple<byte[], long, int>> Entries = new Dictionary<string, Tuple<byte[], long, int>>(StringComparer.Ordinal);
 
-    public OverlayArchiveWriter(string stageDir, int startAfterVolume) {
-        this.stageDir = stageDir;
-        this.currentVol = Math.Max(90, startAfterVolume);
+    readonly VolumeLayout layout;
+#if TEST
+    public OverlayArchiveWriter(string stageDir,int previous) : this(stageDir,
+        new VolumeLayout(CascHash.FromHex("d33c856b2c49ce1d9579879ed1000005"),Math.Max(90,previous))) {}
+#endif
+    public OverlayArchiveWriter(string stageDir,VolumeLayout verified) {
+        this.stageDir=stageDir;
+        layout=verified;
+        this.currentVol=verified.Last;
     }
 
     void StartNextVolume() {
@@ -834,17 +840,8 @@ internal sealed class OverlayArchiveWriter : IDisposable {
         currentStream = new FileStream(full, FileMode.CreateNew, FileAccess.Write, FileShare.None, 262144);
         CreatedVolumeRelPaths.Add(rel);
 
-        byte[] prefix14 = CascHash.FromHex("d33c856b2c49ce1d9579879ed100");
         for (int i = 0; i < 16; i++) {
-            byte[] tag = new byte[16];
-            Buffer.BlockCopy(prefix14, 0, tag, 0, 14);
-            byte hi = (byte)(currentVol >> 8);
-            byte lo = (byte)(currentVol & 0xFF);
-            tag[13] ^= hi;
-            tag[14] = lo;
-            tag[15] = (byte)(((hi >> 4) ^ (hi & 15) ^ (lo >> 4) ^ (lo & 15) ^ ((i - 1) & 15) ^ 10) & 0xFF);
-            byte[] rev = new byte[16];
-            for (int k = 0; k < 16; k++) rev[k] = tag[15 - k];
+            byte[] rev = layout.Key(currentVol,i);
             long addr = ((long)currentVol << 30) + 30L * i;
             byte[] hdr = CascHash.ArchiveHeader(rev, 0, addr, 1);
             byte[] rev9 = CascHash.Slice(rev, 0, 9);
@@ -922,10 +919,10 @@ internal sealed class OverlayArchiveWriter : IDisposable {
             finalRows.Sort((x,y)=>CascHash.CompareBytes(x,0,y,0,18));
             uint high=0, low=0;
             int bodyLen=checked(finalRows.Count*18);
-            if(bodyLen>before.Length-40)
-                throw new InvalidDataException("原索引可用空间不足："+baseStore.ActiveIdxRelPaths[b]+"。请取消贴图或使用仅装提示。");
-            for(int i=40+origSize;i<40+bodyLen;i++)
-                if(before[i]!=0)throw new InvalidDataException("索引扩展区存在非空数据，已停止。");
+            // Authoritative limit after all deduplicated keys, manifests and volume tags.
+            Kmt.Check(before.Length,bodyLen,baseStore.ActiveIdxRelPaths[b]);
+            if(bodyLen!=origSize && Kmt.HasUpdates(before,origSize))
+                throw new InvalidDataException(baseStore.ActiveIdxRelPaths[b]+" KMT 尾区已有数据，不移动或覆盖动态记录。");
             byte[] packed=(byte[])before.Clone();
             int writePos = 40;
             foreach (var r in finalRows) {

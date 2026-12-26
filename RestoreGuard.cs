@@ -54,14 +54,18 @@ internal sealed partial class Installer {
         Need(ends.Count>0,"没有可验证的原版分卷。");
         bool installing=output!=null;
         bool full=installing || plan.Volumes.Count!=0;
-        if(!installing && (storeDir==Store || full))
-            Need(plan.Volumes.Count==ends.Count && ends.Keys.All(v=>plan.Volumes.ContainsKey(VolPath(v))),"原版分卷摘要清单缺失或不完整，已保留记录。");
+        if(!installing && (storeDir==Store || full)){
+            // Up through 5.5.10 only ordinary resource rows produced digest entries.
+            // Omitted marker-only volumes still require full physical marker checks.
+            var required=ends.Where(x=>storeDir==Store||x.Value>480).Select(x=>VolPath(x.Key)).ToArray();
+            Need(plan.Volumes.Count==required.Length && required.All(plan.Volumes.ContainsKey),"原版分卷摘要清单缺失或不完整，已保留记录。");
+        }
         int n=0;
         foreach(int v in ends.Keys.OrderBy(k=>k)){
             string rel=VolPath(v);
             var f=pins.Read(P(rel));
             Need(f.Length>=ends[v],"原分卷长度异常："+rel);
-            if(!full)continue;
+            if(!full || (!installing && !plan.Volumes.ContainsKey(rel)))continue;
             int start=installing?34:9;
             progress(start+(installing?5:14)*n/ends.Count,"正在核对原版分卷 "+(n+1)+"/"+ends.Count+"  "+rel);
             n++;
@@ -86,6 +90,7 @@ internal sealed partial class Installer {
         using(var baseline=new CascStoreReader(P(BackupDir),false,Root,true)){
             Need(plan.BaseKey==null || baseline.BuildKey==plan.BaseKey,"备份构建与记录不匹配。");
             RejectReused54(baseline);
+            Layout(baseline);
             if(plan.SameIndex)CheckCache(baseline.ActiveIdxGenerations);
             foreach(string rel in baseline.ActiveIdxRelPaths)Need(plan.OrigFiles.ContainsKey(rel),"备份索引与清单不匹配。");
             PinOriginal(baseline,pins,null,plan);

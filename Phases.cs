@@ -76,6 +76,23 @@ internal static class Phases {
 
         var rowsByB = new List<byte[]>[16];
         for (int i = 0; i < 16; i++) rowsByB[i] = new List<byte[]>();
+        // Independent dense base geometry. Even a marker-only volume is referenced.
+        for(int v=0;v<91+phase*4;v++){
+            var block=new byte[480];
+            for(int slot=0;slot<16;slot++){
+                var key=CascHash.FromHex("d33c856b2c49ce1d9579879ed1000005");
+                key[14]=(byte)v;key[15]=(byte)((v>>4)^(v&15)^((slot-1)&15)^10);
+                Array.Reverse(key);
+                long addr=((long)v<<30)+slot*30;
+                CascHash.ArchiveHeader(key,0,addr,1).CopyTo(block,slot*30);
+                byte[] row=new byte[18];Buffer.BlockCopy(key,0,row,0,9);
+                for(int t=13;t>=9;t--){row[t]=(byte)addr;addr>>=8;}
+                row[14]=30;rowsByB[slot].Add(row);
+            }
+            string vp=Path.Combine(mock,"Data/data/data."+v.ToString("D3"));
+            if(!File.Exists(vp) || !File.ReadAllBytes(vp).Take(480).SequenceEqual(block) || v%4==0 && new FileInfo(vp).Length>480)
+                File.WriteAllBytes(vp,block);
+        }
         foreach (var item in store.Entries.Values) {
             int b = item.Item3 == 30 ? (int)((item.Item2 & 0x3fffffffL) / 30L) : CascHash.Bucket(item.Item1);
             byte[] r = new byte[18];
@@ -179,7 +196,7 @@ internal static class Phases {
         Assert(!File.Exists(legacyRoot+"/OctoCN-Community553/active.txt") &&
                Directory.GetFiles(legacyRoot+"/Data/data","*.idx").Length==16 &&
                File.ReadAllBytes(legacyRoot+"/Data/data/shmem")[272]==4,"legacy migration");
-        Console.WriteLine("5510 restored 553 control after simulated re-download");
+        Console.WriteLine("5511 restored 553 control after simulated re-download");
         var host=NativePayloadData.Parse(File.ReadAllBytes("payload.bin")).UiScripts.Single(u=>u.IsHost);
         var patched=LuaPatcher.Tooltip556(Encoding.UTF8.GetBytes(host.Hunks[0].CtxNew));
         Assert(patched!=null,"host route");
@@ -187,7 +204,7 @@ internal static class Phases {
         int end=lua.IndexOf("return cn8Tip(frame,line,x)\nend",StringComparison.Ordinal);
         Assert(end>0,"host end");
         File.WriteAllText("test-host.lua",lua.Substring(0,end)+"return cn8Tip(frame,line,x)\nend\nreturn cn51Tip",new UTF8Encoding(false));
-        string root=Make(args[0],1),info=root+"/.build.info",active=root+"/OctoCN-Community5510/active.txt",pending=active.Replace("active.txt","pending.txt");
+        string root=Make(args[0],1),info=root+"/.build.info",active=root+"/OctoCN-Community5511/active.txt",pending=active.Replace("active.txt","pending.txt");
         int fail=-1;
         var a=new Installer(root,Path.GetFullPath("fixture.pkg"),(n,s)=>{if(fail==n){fail=-1;throw new Exception("interrupt");}}){TextOnly=true,AllowNoDonor=true};
         var original=File.ReadAllBytes(info);

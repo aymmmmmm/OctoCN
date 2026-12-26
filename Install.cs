@@ -167,7 +167,7 @@ internal sealed class NativePayloadData {
 }
 
 internal sealed partial class Installer {
-    public const string Store = "OctoCN-Community5510", Manager = "OctoCN-5510.exe";
+    public const string Store = "OctoCN-Community5511", Manager = "OctoCN-5511.exe";
     public const string Addon = "_forever_/Interface/AddOns/OctoCN53";
     const string Toc = "OctoCN53.toc", Lua = "Names.lua";
     const string Build = ".build.info", Mem = "Data/data/shmem", Wtf = "_forever_/WTF/Config.wtf";
@@ -176,7 +176,7 @@ internal sealed partial class Installer {
     string Pending {get{return storeDir+"/pending.txt";}}
     bool HasPending {get{return File.Exists(P(Pending));}}
     string Journal {get{return HasPending?Pending:State;}}
-    public static readonly string[] Links = { "还原英文5.5.10.cmd" };
+    public static readonly string[] Links = { "还原英文5.5.11.cmd" };
 
     static readonly string[] LegacyStores = {
         "OctoCN-Community41", "OctoCN-Community50", "OctoCN-Community501", "OctoCN-Community502",
@@ -184,7 +184,7 @@ internal sealed partial class Installer {
         "OctoCN-Community507", "OctoCN-Community508", "OctoCN-Community509", "OctoCN-Community510",
         "OctoCN-Community5100", "OctoCN-Community511", "OctoCN-Community512", "OctoCN-Community513",
         "OctoCN-Community514", "OctoCN-Community515", "OctoCN-Community516", "OctoCN-Community520",
-        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555", "OctoCN-Community556", V557, V558, V559
+        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555", "OctoCN-Community556", V557, V558, V559, V5510
     };
 
     static readonly Encoding Latin = Encoding.GetEncoding(28591);
@@ -293,7 +293,7 @@ internal sealed partial class Installer {
 
     byte[] ReadStubAndVerifyPayload(FileStream fs) {
         long stubLen = fs.Length - Map.PayloadSize;
-        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.10 安装包运行此操作。");
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.11 安装包运行此操作。");
         fs.Position = 0;
         byte[] stub = new byte[(int)stubLen];
         Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
@@ -362,7 +362,7 @@ internal sealed partial class Installer {
         foreach (string s in LegacyStores) {
             if (File.Exists(P(s + "/active.txt")) || File.Exists(P(s + "/pending.txt"))) {
                 string label = s.Replace("OctoCN-Community", "");
-                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.10。");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.11。");
             }
         }
     }
@@ -1038,7 +1038,7 @@ internal sealed partial class Installer {
 
             using (var baseStore = new CascStoreReader(Root, false)) {
                 if(superseded) VerifySnapshot(baseStore,upgrade);
-                CheckBaseIndexes(baseStore);
+                CheckBaseIndexes(baseStore,null,true);
                 AllowNative(baseStore.BuildKey);
                 VerifyEnglishCore(baseStore);
                 progress(10, "正在预演本机 252 张数据表与 45 份界面脚本动态合入…");
@@ -1068,7 +1068,7 @@ internal sealed partial class Installer {
                     CheckAddonIntact();
                     Result = "当前已安装兼容提示插件，可直接升级为【原生简体中文】。\r\n" + octoLine + "\r\n" + donorLine;
                 } else {
-                    Result = "中文合入预检通过。索引容量将在暂存阶段核对，空间不足时停止安装。" +
+                    Result = "中文合入预检通过。暂存时逐桶预留 KMT 更新区。贴图超额保留原图，核心资源放不下时停止。" +
                         "\r\n" + octoLine + "\r\n" + donorLine;
                 }
             }
@@ -1097,7 +1097,7 @@ internal sealed partial class Installer {
             try { probe = new CascStoreReader(Root,false); }
             catch (InvalidDataException ex) { throw new InvalidOperationException("原生资源不兼容，请选择「仅装提示」。"+ex.Message); }
             using (var probeBase = probe) {
-                CheckBaseIndexes(probeBase);
+                CheckBaseIndexes(probeBase,null,true);
                 AllowNative(probeBase.BuildKey);
                 VerifyEnglishCore(probeBase);
                 var checkPlan = BuildDynamicMergePlan(probeBase, native, false);
@@ -1129,6 +1129,40 @@ internal sealed partial class Installer {
         }
     }
 
+    // Reserve all text, scripts and fonts first. The four final manifest keys
+    // depend on the chosen textures and may all land in the same bucket.
+    internal sealed class TextureQuota {
+        readonly int[] left=new int[16];
+        readonly HashSet<string> seen=new HashSet<string>(StringComparer.Ordinal);
+        readonly CascStoreReader store;
+        public int Skipped;
+        public TextureQuota(CascStoreReader source,IEnumerable<CascRecord> core,long optionalBytes){
+            store=source;
+            long bytes=optionalBytes;
+            foreach(var r in core)bytes+=30L+r.BlobSize;
+            // Budget for extra volume prologues as well as manifest growth.
+            // BuildIndices verifies actual counts again before any publication.
+            int tags=1+(int)((bytes+(128L<<20))/(896L<<20));
+            for(int i=0;i<16;i++){
+                var b=store.ActiveIdxBytes[i];
+                int len=BitConverter.ToInt32(b,32);
+                left[i]=Kmt.Slots(b.Length,len);
+            }
+            foreach(var r in core)if(r.EKey!=null)Take(r.EKey,true);
+            bool tight=left.Any(n=>n<4+tags);
+            for(int i=0;i<16;i++)left[i]=tight?0:left[i]-4-tags;
+        }
+        bool Take(byte[] key,bool core){
+            var prefix=CascHash.Slice(key,0,9);
+            string id=CascHash.Hex(prefix);
+            if(seen.Contains(id) || store.HasPrefix(prefix))return true;
+            int b=CascHash.Bucket(prefix);
+            if(!core && left[b]<=0){Skipped++;return false;}
+            seen.Add(id);left[b]--;return true;
+        }
+        public bool Allow(byte[] key){return Take(key,false);}
+    }
+
     void InstallWithPinnedBase(byte[] stub,byte[] compatNames,NativePayloadData native,PinnedFiles inputs){
         bool priorAddonPresent=Partial;
         WriteEntrypoints(stub, false);
@@ -1142,12 +1176,12 @@ internal sealed partial class Installer {
         var newFilesHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         DynamicMergePlan mp;
         string summaryLine;
-        int mappedTextures=0;
+        int mappedTextures=0,quotaSkipped=0;
         var includedExact=new HashSet<int>();
 
         using (var baseStore = new CascStoreReader(Root, false)) {
             if(upgrade!=null) VerifySnapshot(baseStore,upgrade);
-            CheckBaseIndexes(baseStore);
+            var verifiedLayout=CheckBaseIndexes(baseStore,null,true);
             oldGens = (uint[])baseStore.ActiveIdxGenerations.Clone();
             origBuildHash = CascHash.Sha256File(P(Build));
             Need(checkedBuildHash==origBuildHash && CascStoreReader.ActiveBuildKey(Root)==baseStore.BuildKey,"预检后构建已改变，请重新检查。");
@@ -1203,6 +1237,10 @@ internal sealed partial class Installer {
                 reserved.UnionWith(native.UiScripts.Select(u=>u.Fid));
                 reserved.UnionWith(FontIds);
                 // Only validated BLP2 content can enter the texture branch.
+                long optionalBytes=donorSum.ExactLocsByAssetIdx.Keys.Sum(i=>(long)native.DonorAssets[i].BlteSize+30)
+                    +donorSum.CrossVersionRecordsByFid.Values.Sum(r=>(long)r.BlobSize+30)
+                    +native.EmbeddedAssets.Sum(r=>(long)r.Blte.Length+30);
+                var quota=new TextureQuota(baseStore,changedDb2AndAssets.Values.Concat(sharedUi.Values),optionalBytes);
                 var known=KnownTextures(native);
                 if(!TextOnly) foreach (var emb in native.EmbeddedAssets) {
                     int actual;
@@ -1210,7 +1248,7 @@ internal sealed partial class Installer {
                     foreach (int id in emb.Fids) {
                         if(reserved.Contains(id)) continue;
                         byte[] old;
-                        if (mp.LiveEnCKeyByFid.TryGetValue(id,out old) && OriginalMatches(known,id,old) && !changedDb2AndAssets.ContainsKey(id))
+                        if (mp.LiveEnCKeyByFid.TryGetValue(id,out old) && OriginalMatches(known,id,old) && !changedDb2AndAssets.ContainsKey(id) && quota.Allow(emb.EKey))
                             changedDb2AndAssets[id] = new CascRecord { OldCKey=old, CKey=emb.ZhCKey, EKey=emb.EKey, RawSize=actual, Blob=emb.Blte };
                     }
                 }
@@ -1218,6 +1256,7 @@ internal sealed partial class Installer {
                     byte[] old;
                     if (!mp.LiveEnCKeyByFid.TryGetValue(kv.Key,out old) || changedDb2AndAssets.ContainsKey(kv.Key)) continue;
                     if(reserved.Contains(kv.Key) || !OriginalMatches(known,kv.Key,old) || !CascHash.BytesEqual(old,kv.Value.OldCKey)) continue;
+                    if(!quota.Allow(kv.Value.EKey))continue;
                     mappedTextures++;
                     kv.Value.OldCKey=old;
                     changedDb2AndAssets[kv.Key]=kv.Value;
@@ -1228,12 +1267,14 @@ internal sealed partial class Installer {
                         byte[] old;
                         if (!mp.LiveEnCKeyByFid.TryGetValue(fb.Fid,out old) || changedDb2AndAssets.ContainsKey(fb.Fid) ||
                             reserved.Contains(fb.Fid) || !OriginalMatches(known,fb.Fid,old) || !CanBindTexture(fb,old)) continue;
+                        if(!quota.Allow(asset.PreferredEKey))continue;
                         includedExact.Add(i);
                         mappedTextures++;
                         changedDb2AndAssets[fb.Fid]=new CascRecord { OldCKey=old, CKey=asset.OrigZhCKey,
                             EKey=asset.PreferredEKey, RawSize=asset.ZhRawSize, cachedBlobSize=asset.BlteSize, SpecIndex=asset.ZhSpecIdx };
                     }
                 }
+                quotaSkipped=quota.Skipped;
                 ListResources(planLines,mp,native);
                 WriteDifferenceReport(baseStore,mp,native);
                 var missingFallbacks = new Dictionary<int,FallbackSpec>();
@@ -1289,11 +1330,11 @@ internal sealed partial class Installer {
                     CKey = encCk, EKey = encEk, RawSize = EstimateBlteRawSize(newEncBlob), Blob = newEncBlob
                 };
 
-                // 3. Write new overlay data volumes starting after player's MaxArchiveNumber!
+                // 3. Write new overlay data volumes after the last fully indexed volume.
                 progress(66, "正在写入原生中文数据分卷…");
                 List<string> createdVolumes;
                 List<string> createdIndices;
-                using (var writer = new OverlayArchiveWriter(stageFull, baseStore.MaxArchiveNumber)) {
+                using (var writer = new OverlayArchiveWriter(stageFull,verifiedLayout)) {
                     // Embedded textures already travel through encodingAdditions.
 
                     if (includedExact.Count > 0) {
@@ -1444,7 +1485,7 @@ internal sealed partial class Installer {
                 "• " + summaryLine + "\r\n" +
                 "• 美术贴图：" + (donorSum.HasDonor
                     ? ("战网贴图挂载 " + mappedTextures + " 个文件 ID，未匹配资源沿用原版")
-                    : "未选战网目录，地图与载入贴图保留英文原图")+"\r\n差异报告："+P(BackupDir+"changes.txt")+post;
+                    : "未选战网目录，地图与载入贴图保留英文原图")+(quotaSkipped==0?"":"\r\n• KMT 容量保护，"+quotaSkipped+" 个贴图候选保留原图。")+"\r\n差异报告："+P(BackupDir+"changes.txt")+post;
         } catch (Exception err) {
             try { Restore(); }
             catch (Exception recErr) {
@@ -1568,6 +1609,7 @@ internal sealed partial class Installer {
         var plan=LoadPlan();
         using (var live = new CascStoreReader(staged??Root,false,staged==null?null:Root)) {
             if(plan.SameIndex && staged==null)CheckBaseIndexes(live,plan);
+            if(staged!=null)VolumeLayout.Inspect(live.ActiveIdxBytes,n=>P((plan.NewFiles.ContainsKey(VolPath(n))?StageDir:"")+VolPath(n)));
             if(plan.PatchKey!=null) {
                 Need(live.BuildKey==plan.PatchKey,"中文构建指针不一致。");
                 for(int b=0;b<16;b++)Need(live.ActiveIdxGenerations[b]==plan.NewGens[b],"活动索引已变化，请检查官方更新。");
@@ -1709,9 +1751,11 @@ internal sealed partial class Installer {
                 Need(locked, "另一项安装或还原操作正在进行中。");
                 Idle();
                 storeDir=Store; upgrade=null;
+                if(!MetadataOnlyTest && action!="compat")CacheGuard.CheckLocks(P("Data/data"));
                 if(action=="restore") { SelectRecoveryStore(); ReattachLegacy(); }
                 if(HasPending && action!="restore") throw new InvalidOperationException("检测到中断的重装，请先点击还原英文，撤回本次未完成的操作。");
                 riskNote="";
+                if(action=="restore" && !Installed && QuarantineDetached()){progress(100,"隔离完成");return;}
                 if(action=="inspect" || action=="check" || action=="auto" || action=="install")ObserveComponents();
                 if (action == "inspect" || action == "check") InspectOnly();
                 else if (action == "compat") {

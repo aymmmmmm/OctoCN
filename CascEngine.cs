@@ -335,6 +335,26 @@ internal static class BlteCodec {
 
 // CASC v7. The 16-byte header and 18-byte rows have distinct checksums.
 // Never use a fresh checksum to make an invalid input look like a good backup.
+// Conservative local writable-index budget. Treat the update pages as a
+// separate region, not as spare static rows, even when filled with zeros.
+internal static class Kmt {
+    public const int Page=4096, Reserve=0x7800;
+    public static long Start(int body){return (40L+body+Page-1)&~(Page-1L);}
+    public static long Tail(int fileLength,int body){return fileLength-Start(body);}
+    public static int Slots(int length,int body){
+        long end=((long)length-Reserve)&~(Page-1L);
+        return (int)Math.Max(0,(end-40-body)/18);
+    }
+    public static void Check(int length,int body,string name){
+        long tail=Tail(length,body);
+        if(body<0 || body%18!=0 || tail<Reserve)
+            throw new InvalidDataException(Path.GetFileName(name)+" KMT 更新区不足，页对齐后剩余 "+tail+" 字节，安全预留 "+Reserve+" 字节。请保留备份，勿叠装。");
+    }
+    public static bool HasUpdates(byte[] b,int n){
+        for(int i=40+n;i<b.Length;i++)if(b[i]!=0)return true;
+        return false;
+    }
+}
 internal static class IndexV7 {
     internal static uint Rows(byte[] data,int n,bool single){
         uint h=0,l=0;
@@ -354,6 +374,7 @@ internal static class IndexV7 {
         if(h!=BitConverter.ToUInt32(data,4))throw new InvalidDataException(error+"头部校验失败。请保留现场并完成官方校验。");
         int n=BitConverter.ToInt32(data,32);
         if(n<=0 || n%18!=0 || n>data.Length-40)throw new InvalidDataException(error+"记录区长度异常。");
+        Kmt.Check(data.Length,n,file);
         uint expected=BitConverter.ToUInt32(data,36);
         bool single=Rows(data,n,false)!=expected;
         if(single && Rows(data,n,true)!=expected)throw new InvalidDataException(error+"记录区校验失败。请保留现场并完成官方校验。");
@@ -367,6 +388,136 @@ internal static class IndexV7 {
             if(((v^(v>>4))&15)!=bucket)throw new InvalidDataException(error+"存在错桶资源。");
         }
         return single;
+    }
+}
+
+
+// Verify the physical volume prologues independently of ordinary resource reads.
+// A marker belongs in the bucket for its slot, not the bucket for an ordinary EKey.
+internal sealed class VolumeLayout {
+    readonly byte[] prefix;
+    readonly byte mask;
+    public readonly int Last;
+    internal VolumeLayout(byte[] first,int last){
+        prefix=CascHash.Slice(first,0,14);
+        mask=(byte)(first[15]^15);
+        Last=last;
+    }
+    internal byte[] Key(int n,int slot){
+        byte[] tag=new byte[16];
+        Buffer.BlockCopy(prefix,0,tag,0,14);
+        tag[13]^=(byte)(n>>8);
+        tag[14]=(byte)n;
+        tag[15]=(byte)(mask ^ (n>>8) ^ ((n>>4)&15) ^ (n&15) ^ ((slot-1)&15));
+        Array.Reverse(tag);
+        return tag;
+    }
+    static string Name(int n){return "data."+n.ToString("D3");}
+    static byte[] Start(string path,int n){
+        if(!File.Exists(path))throw new InvalidDataException(Name(n)+" 缺失。");
+        if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException(Name(n)+" 是链接。");
+        using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            var b=new byte[480];int p=0;
+            while(p<b.Length){
+                int got=f.Read(b,p,b.Length-p);
+                if(got<=0)throw new InvalidDataException(Name(n)+" 的分段头不足 480 字节。");
+                p+=got;
+            }
+            return b;
+        }
+    }
+    public static VolumeLayout Inspect(byte[][] idx,Func<int,string> file){
+        var refs=new byte[1024,16][];
+        int last=-1;
+        for(int bucket=0;bucket<16;bucket++){
+            byte[] buf=idx[bucket];
+            if(buf==null || buf.Length<40)throw new InvalidDataException("分段头索引不完整。");
+            int size=BitConverter.ToInt32(buf,32);
+            if(size<=0||size%18!=0||size>buf.Length-40)throw new InvalidDataException("分段头索引长度无效。");
+            for(int p=40;p<40+size;p+=18){
+                long addr=0;
+                for(int j=p+9;j<p+14;j++)addr=(addr<<8)|buf[j];
+                int n=(int)(addr>>30), pos=(int)(addr&0x3fffffffL);
+                last=Math.Max(n,last);
+                int len=BitConverter.ToInt32(buf,p+14);
+                if(len!=30){
+                    if(len<30||pos<480||pos+(long)len>0x40000000L)
+                        throw new InvalidDataException(Name(n)+" 普通资源起点或长度异常。");
+                    continue;
+                }
+                if(pos!=bucket*30)throw new InvalidDataException(Name(n)+" 分段头错桶或偏移异常，桶 "+bucket+"，偏移 "+pos+"。");
+                if(refs[n,bucket]!=null)throw new InvalidDataException(Name(n)+" 分段头重复，槽位 "+bucket+"。");
+                refs[n,bucket]=CascHash.Slice(buf,p,9);
+            }
+        }
+        if(last<0)throw new InvalidDataException("没有活动分卷。");
+        var first=Start(file(0),0);
+        var layout=new VolumeLayout(first,last);
+        for(int n=0;n<=last;n++){
+            int count=0;
+            for(int i=0;i<16;i++)if(refs[n,i]!=null)count++;
+            if(count!=16)throw new InvalidDataException(Name(n)+" 分段头缺失，仅 "+count+"/16。");
+            var block=n==0?first:Start(file(n),n);
+            for(int i=0;i<16;i++){
+                var key=layout.Key(n,i);
+                if((CascHash.Bucket(key)+1)%16!=i || CascHash.CompareBytes(key,0,refs[n,i],0,9)!=0)
+                    throw new InvalidDataException(Name(n)+" 分段头键与索引或分桶规则不符，槽位 "+i+"。");
+                var expected=CascHash.ArchiveHeader(key,0,((long)n<<30)+30*i,1);
+                if(CascHash.CompareBytes(block,30*i,expected,0,30)!=0)
+                    throw new InvalidDataException(Name(n)+" 分段头前缀、长度、标志或校验值异常，槽位 "+i+"。");
+            }
+        }
+        return layout;
+    }
+    public static List<int> Extra(string folder,int last){
+        var extra=new List<int>();
+        foreach(var f in Directory.GetFiles(folder,"data.*")){
+            string name=Path.GetFileName(f);
+            if(!Regex.IsMatch(name,@"^data\.[0-9]+\z",RegexOptions.IgnoreCase))continue;
+            int n;
+            if(!int.TryParse(name.Substring(5),out n)||n>1023||!String.Equals(Name(n),name,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("发现编号格式异常的分卷。");
+            if(n>last)extra.Add(n);
+        }
+        extra.Sort();return extra;
+    }
+}
+
+// Never infer lock ownership from the existence of a lock file.
+internal static class CacheGuard {
+    public static void CheckLocks(string folder){
+        foreach(var file in new[]{"shmem.lock","shmem"}){
+            string path=Path.Combine(folder,file);
+            if(!File.Exists(path))continue;
+            if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException(file+" 是链接。");
+            try{using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None)){}}
+            catch(IOException){throw new InvalidOperationException(file+" 正在使用或被锁定，已停止。请完全退出游戏和启动器。");}
+        }
+    }
+    // Recognize only explicit absolute paths. A named object is not always a pathname.
+    public static string Binding(byte[] b,string root){
+        if(b.Length<336 || BitConverter.ToUInt32(b,0)!=5)return "格式未知";
+        bool unicode=b[8]!=0 && b[9]==0 && b[10]!=0 && b[11]==0;
+        int end=8;
+        if(unicode){while(end<264&&(b[end]!=0||b[end+1]!=0))end+=2;}
+        else while(end<264 && b[end]!=0)end++;
+        if(end==8)return "无路径";
+        string path;
+        try{path=(unicode?Encoding.Unicode:new UTF8Encoding(false,true)).GetString(b,8,end-8);}
+        catch(DecoderFallbackException){return "路径编码未知";}
+        if(path.StartsWith(@"Global\",StringComparison.OrdinalIgnoreCase))path=path.Substring(7);
+        if(!Regex.IsMatch(path,@"^[a-zA-Z]:[\\/]"))return "未识别名称";
+        try{
+            path=Path.GetFullPath(path).TrimEnd('\\');
+            foreach(string sub in new[]{"","Data",@"Data\data"})
+                if(string.Equals(path,Path.GetFullPath(Path.Combine(root,sub)).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase))return "目录一致";
+        }catch(ArgumentException){return "路径异常";}catch(NotSupportedException){return "路径异常";}
+        return "跨目录";
+    }
+    public static void Validate(byte[] bytes,string root){
+        string s=Binding(bytes,root);
+        if(s=="跨目录" || s=="格式未知" || s=="路径异常" || s=="路径编码未知")
+            throw new InvalidOperationException("shmem "+s+"，请先关闭游戏和启动器，用「还原英文」检查或完成官方校验。");
     }
 }
 

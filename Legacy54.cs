@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
 internal sealed partial class Installer {
-    const string V54="OctoCN-Community540", V557="OctoCN-Community557", V558="OctoCN-Community558", V559="OctoCN-Community559";
+    const string V54="OctoCN-Community540", V557="OctoCN-Community557", V558="OctoCN-Community558", V559="OctoCN-Community559",V5510="OctoCN-Community5510";
     bool Legacy54 {get{return storeDir==V54;}}
     const string LegacyProfile="_forever_/WTF/OctoCN_Community50/zhCN.wtf";
     // A prior finish marker cannot prove the files are still gone after an
@@ -56,7 +56,7 @@ internal sealed partial class Installer {
     void ReattachLegacy(){
         if(Installed)return;
         string selected=null,id=null;
-        foreach(var v in new[]{V54,V558,V559,Store}){
+        foreach(var v in new[]{V54,V558,V559,V5510,Store}){
             var candidate=OrphanIn(v);
             if(candidate==null)continue;
             Need(selected==null,"多个版本残留交叉，无法确认恢复顺序。已停止写入。");
@@ -79,8 +79,9 @@ internal sealed partial class Installer {
     void CheckLegacy54(){
         if(!Installed){
             Need(OrphanIn(V54)==null,"发现可核对的 5.4 残留分卷或索引，请先点「还原英文」清理旧事务。");
+            Need(OrphanIn(V5510)==null,"发现 5.5.10 残留，请先点「还原英文」核对旧记录。");
             Need(OrphanIn(V559)==null,"发现 5.5.9 残留，请先点「还原英文」核对并清理旧事务。");
-            Need(OrphanIn(Store)==null,"发现 5.5.10 残留，请先点「还原英文」核对并清理旧事务。");
+            Need(OrphanIn(Store)==null,"发现 5.5.11 残留，请先点「还原英文」核对并清理旧事务。");
             Need(OrphanIn(V558)==null,"发现 5.5.8 残留，请先点「还原英文」核对并清理旧事务。");
         }
         if(File.Exists(P(LegacyProfile)) || File.Exists(P("启动中文5.4.cmd")))
@@ -105,6 +106,105 @@ internal sealed partial class Installer {
             }
         }
     }
+    // Only an explicit restore can move detached files. Never infer ownership from
+    // a volume number, a timestamp or a 480-byte marker block.
+    bool QuarantineDetached(){
+        if(Installed || MetadataOnlyTest || !File.Exists(P(Build)))return false;
+        CheckNoDownloads();Idle();
+        CacheGuard.CheckLocks(P("Data/data"));
+        string sig=CascHash.Sha256File(P(Build));
+        using(var store=new CascStoreReader(Root,false))
+        using(var pins=new PinnedFiles()){
+            string mem=P(Mem);
+            bool foreign=File.Exists(mem) && CacheGuard.Binding(File.ReadAllBytes(mem),Root)=="跨目录";
+            var layout=Layout(store);
+            var extra=VolumeLayout.Extra(P("Data/data"),layout.Last);
+            if(!foreign && extra.Count==0)return false;
+            Need(store.Tags.IndexOf("zhCN text",StringComparison.OrdinalIgnoreCase)<0,"当前构建仍有中文标签，请先完成官方校验。");
+            RejectReused54(store);
+            VerifyEnglishCore(store);
+            pins.Read(P(Build));pins.Read(P(ConfigPath(store.BuildKey)));
+            var referenced=new Dictionary<int,long>();
+            var all=Directory.GetFiles(P("Data/data"),"*.idx");
+            foreach(var file in all){
+                string name=Path.GetFileName(file),rel="Data/data/"+name;
+                Need(IsIndex(rel),"未知索引，无法确认分卷归属。");
+                int bucket=Convert.ToInt32(name.Substring(0,2),16);
+                Need(bucket<16 && Convert.ToUInt32(name.Substring(2,8),16)<=store.ActiveIdxGenerations[bucket],
+                    "磁盘有更高代索引，请先完成官方更新。");
+                pins.Read(P(rel));
+                var bytes=File.ReadAllBytes(P(rel));
+                IndexV7.Validate(bytes,bucket,rel);
+                Inventory(bytes,referenced);
+                if(store.ActiveIdxRelPaths[bucket].Equals(rel,StringComparison.OrdinalIgnoreCase))
+                    Need(CascHash.BytesEqual(bytes,store.ActiveIdxBytes[bucket]),"活动索引发生变化。");
+            }
+            ValidateVolumes(referenced);
+            var moving=new Dictionary<string,string>();
+            if(File.Exists(mem)){
+                byte[] data=File.ReadAllBytes(mem);
+                if(!foreign)CheckCache(store.ActiveIdxGenerations);
+                else{
+                    Need(CacheGuard.Binding(data,Root)=="跨目录","缓存已变化。");
+                    for(int i=0;i<16;i++)Need(BitConverter.ToUInt32(data,272+4*i)==store.ActiveIdxGenerations[i],"跨目录缓存代号混合，请先完成官方校验。");
+                    moving.Add(Mem,CascHash.Sha256Hex(data));
+                }
+            }
+            foreach(int n in extra){
+                string rel=VolPath(n);
+                Need(!referenced.ContainsKey(n),"其它索引仍引用 "+rel+"，已保留。");
+                string hash=CascHash.Sha256File(P(rel));
+                var owners=new List<string>();
+                foreach(string version in Recoverable){
+                    string folder=P(version+"/backups");
+                    if(!Directory.Exists(folder))continue;
+                    foreach(string dir in Directory.GetDirectories(folder)){
+                        string id=Path.GetFileName(dir);
+                        if(!Regex.IsMatch(id,@"^[0-9a-f]{32}\z"))continue;
+                        string owner=version+"/backups/"+id+"/";
+                        string path=P(owner+"plan.txt");
+                        if(!File.Exists(path))continue;
+                        var lines=File.ReadAllLines(path);
+                        if(!lines.Contains("NEW|"+rel+"|"+hash))continue;
+                        Need(!lines.Contains("NEW|"+Build+"|"+sig),"仍在使用旧汉化构建，已保留。");
+                        string[] orig=lines.Where(x=>x.StartsWith("ORIG|",StringComparison.Ordinal)).ToArray();
+                        Need(orig.Length==17 && orig.All(x=>{
+                            var f=x.Split('|');return f.Length==3 && (f[1]==Build||IsIndex(f[1])) &&
+                                File.Exists(P(owner+f[1])) && CascHash.Sha256File(P(owner+f[1]))==f[2];
+                        }),"旧备份不完整，不能隔离 "+rel);
+                        owners.Add(owner);
+                    }
+                }
+                Need(owners.Count==1,rel+" 无唯一备份证明，已保留。请导出诊断报告，勿手删。");
+                moving.Add(rel,hash);
+            }
+            string target=Store+"/quarantine/"+Guid.NewGuid().ToString("N")+"/";
+            Idle();CheckNoDownloads();CacheGuard.CheckLocks(P("Data/data"));
+            Need(sig==CascHash.Sha256File(P(Build)) && Directory.GetFiles(P("Data/data"),"*.idx").Length==all.Length,"核对期间版本变化。");
+            Atomic(target+"files.txt",Encoding.UTF8.GetBytes(String.Join("\n",moving.Select(k=>k.Key+"|"+k.Value))),false);
+            var moved=new List<string>();
+            try{
+                foreach(var kv in moving){
+                    string dest=P(target+kv.Key);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                    Need(CascHash.Sha256File(P(kv.Key))==kv.Value,"待隔离文件变化。");
+                    File.Move(P(kv.Key),dest);moved.Add(kv.Key);
+                    Need(CascHash.Sha256File(dest)==kv.Value,"隔离期间文件变化。");
+                }
+                Idle();CheckNoDownloads();
+                using(var after=new CascStoreReader(Root,false)){
+                    Need(after.BuildKey==store.BuildKey,"隔离时构建变化。");
+                    CheckBaseIndexes(after,null,true);
+                    VerifyEnglishCore(after);
+                }
+            }catch{
+                foreach(var rel in moved)if(!File.Exists(P(rel)) && File.Exists(P(target+rel)))File.Move(P(target+rel),P(rel));
+                throw;
+            }
+            Result="已隔离 "+extra.Count+" 个旧分卷"+(foreign?"和跨目录 shmem":"")+"。原文件保留在 "+target+"，请重新检查文件。";
+            return true;
+        }
+    }
     void Read54(TransactionPlan plan){
         Need(!plan.SameIndex && !HasPending && plan.OrigFiles.Keys.Count(IsIndex)==16 &&
             (plan.CacheSig=="absent"||Regex.IsMatch(plan.CacheSig,@"^[a-f0-9]{64}\z")),"5.4 备份格式不匹配。");
@@ -127,6 +227,7 @@ internal sealed partial class Installer {
     byte[] Cache54(TransactionPlan plan){
         if(!File.Exists(P(Mem)))return null;
         var data=File.ReadAllBytes(P(Mem));
+        CacheGuard.Validate(data,Root);
         Need(data.Length>=336 && BitConverter.ToUInt32(data,0)==5,"无法识别 5.4 索引缓存。");
         bool wasBase=true,wasPatch=true;
         foreach(string rel in plan.OrigFiles.Keys.Where(IsIndex)){

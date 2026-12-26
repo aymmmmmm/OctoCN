@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 internal sealed partial class Installer {
-    public static readonly string[] Recoverable={Store,V54,V559,V558,V557,"OctoCN-Community556","OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
+    public static readonly string[] Recoverable={Store,V54,V5510,V559,V558,V557,"OctoCN-Community556","OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
     void SelectRecoveryStore(){
         var dirs=Recoverable.Where(d=>File.Exists(P(d+"/active.txt")) || File.Exists(P(d+"/pending.txt"))).ToArray();
         Need(dirs.Length<=1,"检测到多个版本的活动记录。为防止交叉还原，已停止写入。");
@@ -32,8 +32,7 @@ internal sealed partial class Installer {
         Need(size>=0 && size<=idx.Length-40 && size%18==0,"索引长度异常。");
         for(int p=40;p<40+size;p+=18) {
             int len=BitConverter.ToInt32(idx,p+14);
-            if(len==30)continue;
-            Need(len>30,"索引记录长度异常。");
+            Need(len>=30,"索引记录长度异常。");
             long address=0;
             for(int j=p+9;j<p+14;j++) address=(address<<8)|idx[j];
             int vol=(int)(address>>30);
@@ -50,6 +49,7 @@ internal sealed partial class Installer {
         }
     }
     void ValidateBeforeSwitch(TransactionPlan plan,string info,string cache){
+        CacheGuard.CheckLocks(P("Data/data"));
         Need(CascHash.Sha256File(P(Build))==info,"构建指针已改变。");
         Need(File.Exists(P(Mem)) ? cache==CascHash.Sha256File(P(Mem)) : cache=="absent","索引缓存已改变。");
         foreach(var kv in plan.OrigFiles)
@@ -81,6 +81,7 @@ internal sealed partial class Installer {
                 Inventory(current.ActiveIdxBytes[i],activeVolumes);
             }
             RejectReused54(current);
+            Layout(current);
             CheckCache(current.ActiveIdxGenerations);
             ValidateVolumes(activeVolumes);
             foreach(var item in plan.NewFiles){
@@ -100,11 +101,15 @@ internal sealed partial class Installer {
     void CheckCache(uint[] gen){
         if(!File.Exists(P(Mem)))return;
         byte[] bytes=File.ReadAllBytes(P(Mem));
+        CacheGuard.Validate(bytes,Root);
         Need(bytes.Length>=336 && BitConverter.ToUInt32(bytes,0)==5,"无法识别索引缓存，保留原文件。");
         for(int i=0;i<16;i++)Need(BitConverter.ToUInt32(bytes,272+i*4)==gen[i],
             "缓存与活动索引不一致，请先完成官方校验。");
     }
-    void CheckBaseIndexes(CascStoreReader store,TransactionPlan generated=null){
+    VolumeLayout Layout(CascStoreReader store){
+        return VolumeLayout.Inspect(store.ActiveIdxBytes,n=>P(VolPath(n)));
+    }
+    VolumeLayout CheckBaseIndexes(CascStoreReader store,TransactionPlan generated=null,bool preparing=false){
         if(generated==null)RejectReused54(store);
         else {
             // Marker-only buckets can be identical across releases. For a new
@@ -114,6 +119,17 @@ internal sealed partial class Installer {
                 Need(generated.NewFiles.TryGetValue(store.ActiveIdxRelPaths[i],out expected) &&
                     CascHash.Sha256Hex(store.ActiveIdxBytes[i])==expected,"活动索引与本次安装记录不符。");
             }
+        }
+        var verified=Layout(store);
+        if(preparing)for(int b=0;b<16;b++){
+            var data=store.ActiveIdxBytes[b];
+            int len=BitConverter.ToInt32(data,32);
+            Need(!Kmt.HasUpdates(data,len),store.ActiveIdxRelPaths[b]+" KMT 尾区含动态数据，已停止安装。");
+            Need(Kmt.Slots(data.Length,len)>0,store.ActiveIdxRelPaths[b]+" KMT 无新增分段头空间，不能安装原生中文。");
+        }
+        if(preparing || generated!=null){
+            var extras=VolumeLayout.Extra(P("Data/data"),verified.Last);
+            Need(extras.Count==0,"存在未纳入活动索引的分卷 "+String.Join("、",extras.Select(VolPath))+"。请先点「还原英文」核对归属，禁止跨号安装。");
         }
         CheckCache(store.ActiveIdxGenerations);
         var ends=new Dictionary<int,long>();
@@ -127,6 +143,7 @@ internal sealed partial class Installer {
             Need(b<16 && Convert.ToUInt32(stem.Substring(2),16)<=store.ActiveIdxGenerations[b],
                 "缓存与磁盘索引代数不一致，已停止安装，请先完成官方更新及校验。");
         }
+        return verified;
     }
     void GuardRestoreIndexes(TransactionPlan plan){
         var ends=new Dictionary<int,long>();
