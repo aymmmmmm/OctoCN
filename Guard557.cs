@@ -85,12 +85,12 @@ internal sealed partial class Installer {
     }
     int ResetCount(string key){
         try {
-            var files=Directory.GetFiles(P(ResetDir(key)),"*.txt");
+            var files=new[]{ResetDir(key),V557+"/resets/"+key+"/"}.Where(d=>Directory.Exists(P(d))).SelectMany(d=>Directory.GetFiles(P(d),"*.txt"));
             return files.Count(f=>Regex.IsMatch(Path.GetFileName(f),@"^[a-f0-9]{32}\.txt\z"));
         }catch(DirectoryNotFoundException){return 0;}
     }
     public bool RetryPaused(){
-        return Directory.Exists(P(Store+"/resets")) && File.Exists(P(Build)) && ResetCount(CascStoreReader.ActiveBuildKey(Root))>=2;
+        return (Directory.Exists(P(Store+"/resets")) || Directory.Exists(P(V557+"/resets"))) && File.Exists(P(Build)) && ResetCount(CascStoreReader.ActiveBuildKey(Root))>=2;
     }
     const string Paused="同一构建已两次失去中文，暂停原生重装，避免反复下载。请使用「仅装提示」或等待新的官方资源构建。";
     void AllowNative(string key){

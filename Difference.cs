@@ -17,10 +17,11 @@ internal sealed partial class Installer {
     }
     void WriteDifferenceReport(CascStoreReader store,DynamicMergePlan mp,NativePayloadData data){
         var report=new StringBuilder();
-        report.AppendLine("OctoCN 5.5.7 资源差异");
+        report.AppendLine("OctoCN 5.5.8 资源差异");
         report.AppendLine("当前版本 "+store.Version+"  "+store.BuildKey);
         report.AppendLine("基准为安装包参考数据。若有上次成功安装记录，另列英文分支文件变化。");
         report.AppendLine(TextOnly?"模式  文字和字体，原版贴图":"模式  文字和字体，匹配的可选贴图");
+        foreach(string line in mp.FontReport)report.AppendLine("字体  "+line);
         var all=EnglishKeys(mp.OrigRoot,null);
         using(var writer=new BinaryWriter(new FileStream(P(BackupDir+Snapshot),FileMode.CreateNew,FileAccess.Write))){
             writer.Write(store.BuildKey);

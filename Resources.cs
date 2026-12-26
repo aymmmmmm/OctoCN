@@ -57,7 +57,7 @@ internal sealed partial class Installer {
     static void VerifyResourceData(string kind,int fid,byte[] raw) {
         if(kind=="table") VerifyTable(raw,fid);
         else if(kind=="texture") Need(IsTexture(raw),"贴图类型或长度错误 "+fid);
-        else if(kind=="font") Need(raw.Length>=12 && CascHash.ReadBE32(raw,0)==65536,"字体格式错误 "+fid);
+        else if(kind=="font") Need(FontProbe.Classify(raw)==1,"字体中文抽样失败 "+fid);
         else if(kind=="lua") {
             Need(raw.Length>0 && Array.IndexOf(raw,(byte)0)<0,"脚本为空或包含无效内容 "+fid);
             new UTF8Encoding(false,true).GetCharCount(raw);

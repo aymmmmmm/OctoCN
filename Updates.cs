@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 internal sealed partial class Installer {
-    public static readonly string[] Recoverable={Store,"OctoCN-Community556","OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
+    public static readonly string[] Recoverable={Store,V54,V557,"OctoCN-Community556","OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
     void SelectRecoveryStore(){
         var dirs=Recoverable.Where(d=>File.Exists(P(d+"/active.txt")) || File.Exists(P(d+"/pending.txt"))).ToArray();
         Need(dirs.Length<=1,"检测到多个版本的活动记录。为防止交叉还原，已停止写入。");
@@ -63,6 +63,7 @@ internal sealed partial class Installer {
         var activeVolumes=new Dictionary<int,long>();
         using(var current=new CascStoreReader(Root,false)){
             u.Key=current.BuildKey;
+            if(Legacy54)Need(current.Tags.IndexOf("zhCN text",StringComparison.OrdinalIgnoreCase)<0,"仍在引用旧中文资源，已保留 5.4 记录。");
             Need(current.BuildKey!=plan.PatchKey && !plan.NewFiles.Keys.Any(p=>p.EndsWith("/"+current.BuildKey,StringComparison.OrdinalIgnoreCase)),
                 "元数据改变但仍在引用汉化构建。请先完成官方更新或校验，避免回退新版本。");
             for(int i=0;i<16;i++) {
@@ -194,7 +195,7 @@ internal sealed partial class Installer {
             VerifyEnglishCore(live);
         }
         count=Retire(u);
-        if(Partial && !HasPending){
+        if(!Legacy54 && Partial && !HasPending){
             try{RemoveAddon();}catch(Exception e){warning=" 已保留提示插件。"+e.Message;}
         }
         ClearStage(plan.NewFiles.Keys);

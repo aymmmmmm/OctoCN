@@ -30,7 +30,7 @@ local function cn556render(rule,t)
     end
     return (rule[3]:gsub("\001(%d+)\002",function(i) return a[tonumber(i)] end))
 end
-local function cn556Line(data,line,x)
+local function cn556ById(data,line,x)
     if #x>3072 or #x<2 or not cn8Public(data.id) or type(data.id)~="number" then return x end
     local id,kind=data.id,data.type
     if id<=0 or id>4294967295 or id%1~=0 then return x end
@@ -71,4 +71,96 @@ local function cn556Line(data,line,x)
     end
     if chosen then return a..chosen..c end
     return x
+end
+
+-- Talent panels can render provider text with AddLine, without any tooltipData.id.
+-- Narrow the search by exact title, then require an unambiguous full rule match.
+local function cn558Title(x)
+    if not cn8Public(x) or type(x)~="string" or #x>256 then return end
+    local _,title=cn51Parts(x)
+    return cn558names[title or x]
+end
+local function cn558Describe(nodes,x)
+    if not nodes or not cn8Public(x) or type(x)~="string" or #x>3072 or not x:find("[a-zA-Z]") then return x end
+    local prefix,body,suffix=cn51Parts(x)
+    if not body then prefix,body,suffix="",x,"" end
+    if body:find("|",1,true) then
+        -- Inline colors on amounts are presentation only. Never strip links or textures.
+        body=body:gsub("|c%x%x%x%x%x%x%x%x([%d.,]+%%?)|r","%1")
+        if body:find("|",1,true) then return x end
+    end
+    local t=body:gsub("\194\160"," "):gsub("%s+"," "):gsub("^ ",""):gsub(" $","")
+    t=t:gsub(" sec%.,"," sec,"):gsub(" sec%. and "," sec, and "):gsub(" sec%.%."," sec.")
+    local original=t
+    t=t:gsub("(%d) seconds?%f[%A]","%1 sec"):gsub("(%d) secs%f[%A]","%1 sec")
+    local chosen
+    for i=1,#nodes do
+        local bucket=cn556byid[-nodes[i]]
+        for j=1,bucket and #bucket or 0 do
+            local found=cn556render(cn556rules[bucket[j]],original) or (original~=t and cn556render(cn556rules[bucket[j]],t))
+            if found then
+                if chosen and chosen~=found then return x end
+                chosen=found
+            end
+        end
+    end
+    return chosen and prefix..chosen..suffix or x
+end
+local function cn556Line(data,line,x,frame)
+    local y=cn556ById(data,line,x)
+    if y~=x then return y end
+    local info=frame and frame.processingInfo
+    local getter=info and info.getterName
+    local enum=Enum.TooltipDataType
+    if not cn8Public(getter) or not cn8Public(data.id) then return x end
+    if getter~="GetTalent" and getter~="GetTraitEntry" and
+       not (enum.Talent and data.type==enum.Talent) and not (enum.TraitEntry and data.type==enum.TraitEntry) then return x end
+    local first=data.lines and data.lines[1]
+    if not first or first==line or not cn8Public(first.leftText) then return x end
+    return cn558Describe(cn558Title(first.leftText),x)
+end
+do
+    -- Only the standard tooltip's visible font strings. Never replace a getter,
+    -- override a talent provider, or cache live ranks/values between hovers.
+    local attached=false
+    local function draw(tip,onlyLast)
+        if not tip or (tip.IsForbidden and tip:IsForbidden()) then return end
+        local head=_G.GameTooltipTextLeft1
+        if not head or not head.GetText then return end
+        local nodes=cn558Title(head:GetText())
+        if not nodes then return end
+        local n=tip:NumLines()
+        if not cn8Public(n) or type(n)~="number" or n<2 or n>64 then return end
+        for i=onlyLast and n or 2,n do
+            local f=_G["GameTooltipTextLeft"..i]
+            if f and f.GetText and f.SetText and not (f.IsForbidden and f:IsForbidden()) then
+                local raw=f:GetText()
+                if cn8Public(raw) and type(raw)=="string" then
+                    local translated=cn558Describe(nodes,raw)
+                    if translated~=raw then f:SetText(translated) end
+                end
+            end
+        end
+    end
+    local function attach()
+        local tip=_G.GameTooltip
+        if attached or not tip or not tip.NumLines then return end
+        attached=true
+        if tip.HookScript then tip:HookScript("OnShow",function(t) pcall(draw,t,false) end) end
+        if tip.AddLine and type(hooksecurefunc)=="function" then
+            hooksecurefunc(tip,"AddLine",function(t,x)
+                if t==tip and cn8Public(x) and type(x)=="string" and #x>=4 and x:find("[a-zA-Z]") then
+                    pcall(draw,t,true)
+                end
+            end)
+        end
+    end
+    if type(CreateFrame)=="function" then
+        if _G.GameTooltip then pcall(attach) end
+        if not attached then
+            local listener=CreateFrame("Frame")
+            listener:RegisterEvent("PLAYER_LOGIN")
+            listener:SetScript("OnEvent",function(self) self:UnregisterEvent("PLAYER_LOGIN");pcall(attach) end)
+        end
+    end
 end

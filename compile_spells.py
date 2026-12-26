@@ -117,6 +117,21 @@ def compile_pack():
                 key=id if kind=="法术" else 4294967296+id
                 if ix not in byid[key]:byid[key].append(ix)
             refs+=1
+    import zlib
+    base=inputs/'legacy5875/revision511/private/baseline/5613055.z'
+    text=zlib.decompress(base.read_bytes()).decode().split('local cn8spell={',1)[1].split('\nlocal ',1)[0]
+    names=co.defaultdict(set)
+    for node,rank,sid,name,en,zh in rows('天赋关联'):
+        names[name.strip()].add(int(node))
+    for sid,english,zh in re.findall(r'\[(\d+)\]=\{"([^"\n]+)","([^"\n]+)"\}',text):
+        if int(sid) in talents:
+            for name in (english,zh):names[name.strip()].add(talents[int(sid)])
+    for definition,sid,original,previous,reviewed,*rest in csv.reader((inputs/'replies/private/天赋名称核对.csv').open(encoding='utf-8-sig')):
+        if sid.isdigit() and int(sid) in talents:
+            for name in (original,previous,reviewed):
+                if name.strip():names[name.strip()].add(talents[int(sid)])
+    names.pop('',None)
+    assert names['强化拳击']==names['Improved Pummel']=={102}
     source=(here/'Tooltip556.lua').read_text(encoding='utf-8-sig')
     lines=['local cn556rules,cn556byid={},{};']
     def chunks(items):
@@ -126,8 +141,12 @@ def compile_pack():
             lines.append('end)(cn556rules,cn556byid);')
     chunks(['r[%d]={%s,%s,%s}'%(j,quote(p),quote(t),quote(z)) for (p,t,z),j in pools.items()])
     chunks(['d[%d]={%s}'%(id,','.join(map(str,rs))) for id,rs in sorted(byid.items())])
+    lines.append('local cn558names={')
+    for name,keys in sorted(names.items()):
+        lines.append('[%s]={%s},'%(quote(name),','.join(map(str,sorted(keys)))))
+    lines.append('};')
     pack=('\n'.join(lines)+'\n'+source).encode()
-    meta=dict(rows=seen,direct=used,dynamic=dynamic,talent_ids=len(ids),talent_nodes=len({talents[i] for i in ids}),talent_missing=sorted(set(talents)-ids),references=refs,distinct=len(pools),max_bucket=max(map(len,byid.values())),unresolved=sum(skip.values())-refs,raw=len(pack),sha256=hashlib.sha256(pack).hexdigest())
+    meta=dict(talent_titles=len(names),rows=seen,direct=used,dynamic=dynamic,talent_ids=len(ids),talent_nodes=len({talents[i] for i in ids}),talent_missing=sorted(set(talents)-ids),references=refs,distinct=len(pools),max_bucket=max(map(len,byid.values())),unresolved=sum(skip.values())-refs,raw=len(pack),sha256=hashlib.sha256(pack).hexdigest())
     return gzip.compress(pack,compresslevel=9,mtime=0),meta
 if __name__=='__main__':
     pack,meta=compile_pack()

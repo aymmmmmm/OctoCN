@@ -167,7 +167,7 @@ internal sealed class NativePayloadData {
 }
 
 internal sealed partial class Installer {
-    public const string Store = "OctoCN-Community557", Manager = "OctoCN-557.exe";
+    public const string Store = "OctoCN-Community558", Manager = "OctoCN-558.exe";
     public const string Addon = "_forever_/Interface/AddOns/OctoCN53";
     const string Toc = "OctoCN53.toc", Lua = "Names.lua";
     const string Build = ".build.info", Mem = "Data/data/shmem", Wtf = "_forever_/WTF/Config.wtf";
@@ -176,7 +176,7 @@ internal sealed partial class Installer {
     string Pending {get{return storeDir+"/pending.txt";}}
     bool HasPending {get{return File.Exists(P(Pending));}}
     string Journal {get{return HasPending?Pending:State;}}
-    public static readonly string[] Links = { "还原英文5.5.7.cmd" };
+    public static readonly string[] Links = { "还原英文5.5.8.cmd" };
 
     static readonly string[] LegacyStores = {
         "OctoCN-Community41", "OctoCN-Community50", "OctoCN-Community501", "OctoCN-Community502",
@@ -184,7 +184,7 @@ internal sealed partial class Installer {
         "OctoCN-Community507", "OctoCN-Community508", "OctoCN-Community509", "OctoCN-Community510",
         "OctoCN-Community5100", "OctoCN-Community511", "OctoCN-Community512", "OctoCN-Community513",
         "OctoCN-Community514", "OctoCN-Community515", "OctoCN-Community516", "OctoCN-Community520",
-        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555", "OctoCN-Community556"
+        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555", "OctoCN-Community556", V557
     };
 
     static readonly Encoding Latin = Encoding.GetEncoding(28591);
@@ -293,7 +293,7 @@ internal sealed partial class Installer {
 
     byte[] ReadStubAndVerifyPayload(FileStream fs) {
         long stubLen = fs.Length - Map.PayloadSize;
-        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.7 安装包运行此操作。");
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.8 安装包运行此操作。");
         fs.Position = 0;
         byte[] stub = new byte[(int)stubLen];
         Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
@@ -358,10 +358,11 @@ internal sealed partial class Installer {
             throw new InvalidOperationException("未找到 .build.info，请先完成启动器校验。");
         }
         Need(!File.Exists(P("OctoCN_70938/active.json")), "检测到旧开发版汉化记录，请先用原来的还原入口恢复英文。");
+        CheckLegacy54();
         foreach (string s in LegacyStores) {
             if (File.Exists(P(s + "/active.txt")) || File.Exists(P(s + "/pending.txt"))) {
                 string label = s.Replace("OctoCN-Community", "");
-                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.7。");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.8。");
             }
         }
     }
@@ -641,7 +642,8 @@ internal sealed partial class Installer {
         public readonly Dictionary<int, CascRecord> SharedUi = new Dictionary<int, CascRecord>();
         public readonly Dictionary<int, byte[]> LiveEnCKeyByFid = new Dictionary<int, byte[]>();
 
-        public int Fonts;
+        public int Fonts,CoveredFonts;
+        public readonly List<string> FontReport=new List<string>();
         public bool DynamicTooltip;
         public int ExactBaselineDb2Tables;
         public int HotfixMergedDb2Tables;
@@ -670,48 +672,7 @@ internal sealed partial class Installer {
         return (int)Math.Min(int.MaxValue, total);
     }
 
-    // Verified native font files. Both the content and the compressed representation
-    // must match. Unknown files keep the client's own mapping until reviewed.
     static readonly int[] FontIds = {615958,615960,615961,615962,615964,615970,615974};
-    static void MapFonts(CascStoreReader store, DynamicMergePlan mp,
-        Dictionary<string,List<byte[]>> enc, bool emit) {
-        var verified = new Dictionary<int,CascRecord>();
-        Action<int,string,string> source = (id,raw,packed) => {
-            byte[] key;
-            List<byte[]> encodings;
-            if (!mp.LiveEnCKeyByFid.TryGetValue(id,out key) || CascHash.Hex(key)!=raw ||
-                !enc.TryGetValue(raw,out encodings)) return;
-            var ek = encodings.FirstOrDefault(x=>CascHash.Hex(x)==packed);
-            IdxLocation loc;
-            if (ek==null || !store.TryGetLocation(CascHash.Slice(ek,0,9),out loc)) return;
-            try {
-                byte[] blob=store.ReadBlob(loc);
-                byte[] decoded=BlteCodec.Decode(blob,ek,key);
-                verified.Add(id,new CascRecord{ CKey=key,EKey=ek,RawSize=decoded.Length,
-                    cachedBlobSize=blob.Length,ExistingFont=true });
-            } catch (InvalidDataException) { return; }
-              catch (IOException) { return; }
-        };
-        source(615964,"73009320cda7ed64bca95bb10d757588","f622a11c55ee13a97dcedd7d1e4cdbad");
-        source(615970,"c2ca1233414044b813000d5c14bd0a0e","b06a317eaf8bd5166331ca2796015b73");
-        source(615974,"375fa8dfc930aaebd6b8e4ab4b26c29a","e2dfff92c883e2a321ced396767e79da");
-        Action<int,string,string,int> bind=(id,file,expected,preferred)=>{
-            byte[] prior;
-            if (!mp.LiveEnCKeyByFid.TryGetValue(id,out prior) || CascHash.Hex(prior)!=expected ||
-                File.Exists(Path.Combine(store.RootDir,"_forever_","Fonts",file))) return;
-            CascRecord r;
-            if (!verified.TryGetValue(preferred,out r) && !verified.TryGetValue(615974,out r)
-                && !verified.TryGetValue(615964,out r) && !verified.TryGetValue(615970,out r)) return;
-            if (emit) mp.ChangedDb2AndAssets.Add(id,new CascRecord{ OldCKey=prior,CKey=r.CKey,
-                EKey=r.EKey,RawSize=r.RawSize,cachedBlobSize=r.BlobSize,ExistingFont=true });
-            mp.Fonts++;
-        };
-        bind(615958,"ARIALN.TTF","1cff9f0f000906d82ff543eb55dfbad0",615964);
-        bind(615960,"FRIZQT__.TTF","87cd491cd119e8c7aa48b562d7482ed8",615974);
-        bind(615961,"SKURRI.TTF","9b04112f0c7b542b871af9c9dbad0527",615970);
-        bind(615962,"MORPHEUS.TTF","80adc70be5cf295215e9d0c7dcee3798",615974);
-    }
-
     DynamicMergePlan BuildDynamicMergePlan(CascStoreReader baseStore, NativePayloadData native, bool encodeOutputs) {
         var mp = new DynamicMergePlan();
         try {
@@ -1056,7 +1017,7 @@ internal sealed partial class Installer {
                (mp.SkippedUiScripts > 0 ? "，跳过重写脚本 " + mp.SkippedUiScripts + " 份" : "") + "）")
             : "（保留原表 " + mp.PassthroughEnglishDb2Tables + " 张）";
         return "Octo " + baseStore.Version + " (分卷 000.." + baseStore.MaxArchiveNumber.ToString("D3") + ")：" +
-            "原生合入数据表 " + db2Ready + "/252 张、界面脚本 " + uiReady + "/45 份，中文字体映射 " + mp.Fonts + "/4 " + hotfixTag + (mp.DynamicTooltip?"，已合入动态提示规则":"，提示框脚本未匹配，未合入动态规则");
+            "原生合入数据表 " + db2Ready + "/252 张、界面脚本 " + uiReady + "/45 份，中文字体映射 " + mp.Fonts + "/4，中文抽样可用 " + mp.CoveredFonts + "/4 " + hotfixTag + (mp.DynamicTooltip?"，已合入动态提示及天赋面板规则":"，提示框脚本未匹配，未合入动态规则")+"\r\n"+String.Join("\r\n",mp.FontReport);
     }
 
     void InspectOnly() {
@@ -1096,7 +1057,7 @@ internal sealed partial class Installer {
                            "，实际挂载数在安装后显示")
                         : "未选战网目录（将使用内置中文数据表与界面词库，贴图保留英文原图）");
 
-                if(mp.ContainerSupported && (mp.PassthroughEnglishDb2Tables>0 || mp.SkippedUiScripts>0 || mp.Fonts<4 || !mp.DynamicTooltip))riskNote+="部分兼容，未匹配内容保留原文。\r\n";
+                if(mp.ContainerSupported && (mp.PassthroughEnglishDb2Tables>0 || mp.SkippedUiScripts>0 || mp.CoveredFonts<4 || !mp.DynamicTooltip))riskNote+="部分兼容，未匹配内容保留原文。\r\n";
                 if (superseded && !mp.ContainerSupported) {
                     Result="检测到新构建，当前资源不支持重装，已保留原记录。\r\n"+octoLine;
                 } else if (superseded) {
@@ -1535,6 +1496,7 @@ internal sealed partial class Installer {
             Need(plan.NewFiles.ContainsKey(Build) && plan.OrigFiles.Keys.Count(IsIndex)==16 &&
                 plan.NewFiles.Keys.Count(IsIndex)==16 && plan.OrigFiles.Keys.All(plan.NewFiles.ContainsKey),
                 "同代索引还原记录不完整。");
+        if(Legacy54)Read54(plan);
         return plan;
     }
 
@@ -1643,12 +1605,14 @@ internal sealed partial class Installer {
         progress(8, "正在核对安装事务记录与原始备份…");
         if (!Installed) {
             Need(File.Exists(P(Build)), "未找到 .build.info。");
+            Result="没有可核对的活动事务，未更改游戏文件。";
             return;
         }
         string phase = ReadState();
         var plan = LoadPlan();
         VerifyBackupFiles(plan);
 
+        if(Legacy54 && phase!="extracting")Need(plan.NewFiles.ContainsKey(Build),"5.4 清单缺少构建记录，已停止。");
         if (phase == "extracting") {
             ClearStage(plan.NewFiles.Keys);
             EndTransaction();
@@ -1677,20 +1641,22 @@ internal sealed partial class Installer {
                 pins.Read(P(Mem));
                 CheckCache(plan.NewGens);
             }
+            if(Legacy54)Cache54(plan);
             string lossNotice=phase=="installed" ? RecordLoss(plan,LostFiles(plan)) : "";
             SaveState("restoring");
             string restoringMarker=CascHash.Sha256File(P(Journal));
             PublishOriginal(Build,plan,pins);
             foreach(string rel in plan.OrigFiles.Keys.Where(IsIndex))PublishOriginal(rel,plan,pins);
             string savedDir=BackupDir+"keep-"+Guid.NewGuid().ToString("N")+"/";
-            if (!plan.SameIndex && File.Exists(P(Mem))) {
+            if(Legacy54)RestoreCache54(plan);
+            if (!Legacy54 && !plan.SameIndex && File.Exists(P(Mem))) {
                 string curMem = CascHash.Sha256File(P(Mem));
                 if (curMem != plan.CacheSig) {
                     Atomic(savedDir + Mem, File.ReadAllBytes(P(Mem)), false);
                     if (plan.CacheSig == "absent") File.Delete(P(Mem));
                 }
             }
-            if (!plan.SameIndex && plan.CacheSig != "absent") {
+            if (!Legacy54 && !plan.SameIndex && plan.CacheSig != "absent") {
                 Atomic(Mem, File.ReadAllBytes(P(BackupDir + Mem)), true);
                 Need(CascHash.Sha256File(P(Mem)) == plan.CacheSig, "恢复 shmem 校验失败。");
             }
@@ -1705,7 +1671,7 @@ internal sealed partial class Installer {
                 RemoveOwned(kv.Key,kv.Value);
             }
             string warning="";
-            if(Partial && (!plan.PriorAddon || phase=="installed" && !HasPending)){
+            if(!Legacy54 && Partial && (!plan.PriorAddon || phase=="installed" && !HasPending)){
                 try{RemoveAddon();}catch(Exception e){warning=" 已保留提示插件。"+e.Message;}
             }
             ClearStage(plan.NewFiles.Keys);
@@ -1730,7 +1696,7 @@ internal sealed partial class Installer {
                 Need(locked, "另一项安装或还原操作正在进行中。");
                 Idle();
                 storeDir=Store; upgrade=null;
-                if(action=="restore") SelectRecoveryStore();
+                if(action=="restore") { SelectRecoveryStore(); Reattach54(); }
                 if(HasPending && action!="restore") throw new InvalidOperationException("检测到中断的重装，请先点击还原英文，撤回本次未完成的操作。");
                 riskNote="";
                 if(action=="inspect" || action=="check" || action=="auto" || action=="install")ObserveComponents();

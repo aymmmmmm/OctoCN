@@ -517,7 +517,7 @@ internal static class LuaPatcher {
         using(var input=typeof(LuaPatcher).Assembly.GetManifestResourceStream("Tooltip556.gz"))
         using(var uncompressed=new System.IO.Compression.GZipStream(input,System.IO.Compression.CompressionMode.Decompress))
         using(var reader=new StreamReader(uncompressed,Utf8NoBom,true)){
-            text=text.Insert(call,"    local translated=cn556Line(data,line,x)\n    if translated~=x then return translated end\n");
+            text=text.Insert(call,"    local translated=cn556Line(data,line,x,frame)\n    if translated~=x then return translated end\n");
             return Utf8NoBom.GetBytes(text.Insert(pos,reader.ReadToEnd()+"\n"));
         }
     }

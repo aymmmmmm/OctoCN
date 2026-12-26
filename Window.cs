@@ -8,13 +8,13 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("OctoCN 简体中文安装工具 (热更自适应原生版)")]
 [assembly: AssemblyDescription("OctoWoW Forever Hotfix-Resilient Native Simplified Chinese")]
-[assembly: AssemblyVersion("5.5.7.0")]
-[assembly: AssemblyFileVersion("5.5.7.0")]
+[assembly: AssemblyVersion("5.5.8.0")]
+[assembly: AssemblyFileVersion("5.5.8.0")]
 
 internal sealed class Window : Form {
     static readonly Color Gold = Color.FromArgb(255, 189, 85), TextWhite = Color.FromArgb(241, 244, 248),
         Dim = Color.FromArgb(181, 192, 209), Slate = Color.FromArgb(47, 60, 80);
-    static readonly string Title = "OctoCN  /  简体中文 5.5.7（热更自适应原生版）";
+    static readonly string Title = "OctoCN  /  简体中文 5.5.8（热更自适应原生版）";
 
     readonly string source;
     readonly TextBox path;
@@ -112,14 +112,14 @@ internal sealed class Window : Form {
         } catch { valid = false; }
         check.Enabled = valid && !working;
         art.Enabled=valid && !working && !older && !active && !interrupted;
-        restore.Enabled = (active || partial || superseded || older || interrupted) && !working;
+        restore.Enabled = (active || partial || superseded || older || interrupted || (valid && Directory.Exists(Path.Combine(path.Text,"OctoCN-Community540","backups")))) && !working;
         compat.Enabled = valid && !working && !active && !partial && Installer.IsSetup(source);
         browse.Enabled = path.Enabled = !working;
         install.Enabled = valid && !working && (active || Installer.IsSetup(source));
         install.Text = active ? "检查中文" : superseded ? "热更后重装中文" : partial ? "升级为原生中文" : "安装简体中文";
         if(older || interrupted) {
             check.Enabled=install.Enabled=compat.Enabled=false;
-            hint.Text=interrupted?"上次重装中断，请点击还原英文。只撤回未完成的事务。":"检测到旧版汉化，请先点击还原英文，完成后再安装新版。";
+            hint.Text=interrupted?"上次重装中断，请点击还原英文。只撤回未完成的事务。":"检测到旧版记录。请先点「还原英文」核对备份，完成后再安装新版。";
             return;
         }
         if(valid && !active && !working){
@@ -206,9 +206,9 @@ internal sealed class Window : Form {
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(674, 514);
 
-        Caption("OCTOCN    /    FOREVER    •    5.5.7 HOTFIX-RESILIENT NATIVE", 28, 22, 585, 24, 10, Gold, true);
+        Caption("OCTOCN    /    FOREVER    •    5.5.8 HOTFIX-RESILIENT NATIVE", 28, 22, 585, 24, 10, Gold, true);
         Caption("简体中文补丁", 26, 52, 415, 51, 24, TextWhite, true);
-        Caption("5.5.7  /  热更自适应版", 435, 67, 215, 32, 11, Gold, true);
+        Caption("5.5.8  /  热更自适应版", 435, 67, 215, 32, 11, Gold, true);
         Caption("选择 OctoWoW Forever 游戏根目录（内含 Data 和 _forever_ 文件夹）", 29, 122, 610, 29, 10, Dim, false);
 
         path = new TextBox {
