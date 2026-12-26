@@ -1,0 +1,147 @@
+"""Code-only release review. Never load game files or launch the GUI."""
+from pathlib import Path
+import hashlib,json,os,shutil,subprocess,tempfile,uuid,zipfile,zlib
+here=Path(__file__).resolve().parent
+old=Path(os.environ.get('OCTOCN_INPUT',here/'private'))
+out=here/'dist'
+out.mkdir(exist_ok=True)
+receipt=json.loads((here/'payload.lock.json').read_bytes())
+meta=receipt['payload_meta']
+def sha(b):return hashlib.sha256(b).hexdigest()
+def check(ok):
+    if not ok:raise RuntimeError('audit invariant failed')
+sources=['CascEngine.cs','CascBuilders.cs','Install.cs','DynamicPatchers.cs','Window.cs']
+sources+=['Updates.cs','Resources.cs','Schema.cs','Difference.cs']
+z=old/receipt['zip_name']
+if not z.is_file():raise SystemExit(f"Missing private input: {z}. See README.md")
+check(sha(z.read_bytes())==receipt['zip_sha256'])
+with zipfile.ZipFile(z) as archive:
+    check(archive.testzip() is None)
+    exe=archive.read(receipt['exe_name'])
+check(sha(exe)==receipt['exe_sha256'])
+payload=exe[-meta['payload_bytes']:]
+check(sha(payload)==meta['payload_sha256'])
+offset=48+meta['compat_names_packed']
+raw=zlib.decompress(payload[offset+40:],-15)
+check(sha(raw)==meta['native_uncompressed_sha256'])
+token=uuid.uuid4().hex[:12]
+parent=Path(tempfile.gettempdir()).resolve()
+tmp=parent/('octocn-code-'+token)
+tmp.mkdir()
+(tmp/'.owner').write_text(token)
+result=dict(archive=receipt['zip_sha256'],temp=str(tmp),mode='synthetic only',passed_baseline=False)
+report=out/('code-review-'+token+'.json')
+try:
+    (tmp/'payload.bin').write_bytes(raw)
+    (tmp/'Map.cs').write_text('internal static class Map { public const long PayloadSize=%dL; public const string PayloadSha256="%s",CompatNamesSha256="%s"; }'%(len(payload),sha(payload),meta['compat_names_sha256']))
+    csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    (tmp/'Test.cs').write_text('internal class Test {public static bool SyntheticRecoveryMode=false,ForceBusy=false,LowSpace=false;public static string ReadOnlyBaseDataDir=null;}')
+    def run(file,entry,sub):
+        target=tmp/(entry+'.exe')
+        cmd=[csc,'/nologo','/codepage:65001','/optimize+','/platform:x64','/define:TEST','/main:'+entry,'/out:'+str(target),'/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',tmp/'Map.cs',tmp/'Test.cs',file]+[here/n for n in sources]
+        subprocess.run(cmd,cwd=tmp,check=True)
+        path=tmp/sub/'cases'
+        proc=subprocess.run([target,path],cwd=tmp,creationflags=subprocess.CREATE_NO_WINDOW,capture_output=True)
+        if proc.returncode:print(proc.stdout.decode('utf8','replace')[-780:]);print(proc.stderr.decode('utf8','replace')[:950])
+        proc.check_returncode()
+        return proc.stdout.decode('utf8').splitlines()
+    name='OctoCN-5.5.3-Preview-x64.exe'
+    stub=tmp/name
+    subprocess.run([csc,'/nologo','/codepage:65001','/optimize+','/platform:x64','/target:winexe','/out:'+str(stub),'/win32manifest:'+str(here/'app.manifest'),'/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',tmp/'Map.cs']+[here/n for n in sources],cwd=tmp,check=True)
+    new=stub.read_bytes()+payload
+    for marker in ('otco-dev0',str(Path.home()),'TextureCases.cs'):
+        for encoding in ('utf-8','utf-16le'):check(marker.encode(encoding).lower() not in new.lower())
+    result.update(sources={n:sha((here/n).read_bytes()) for n in sources+['app.manifest','TextureCases.cs','Recovery.cs','Phases.cs','build_offline.py']},exe_sha256=sha(new))
+    (tmp/'fixture.pkg').write_bytes(new)
+    result['phases']=run(here/'Phases.cs','Phases','phases')
+    print(result['phases'])
+    if '--fast' in __import__('sys').argv:raise SystemExit(0)
+    result['textures']=run(here/'TextureCases.cs','TextureCases','images')
+    print(result['textures'],flush=True)
+    result['baseline']=run(here/'Recovery.cs','Recovery','standard')
+    check(len(result['baseline'])==47)
+    result['passed_baseline']=True
+    src=(here/'Recovery.cs').read_text(encoding='utf8').replace('class Recovery {','class Probes {')
+    src=src.replace('var planLines = new List<string>();','var planLines = new List<string>{"BASEKEY|11111111111111111111111111111111"};')
+    src=src[:src.index('        if(foreign) {')]+r"""
+        if(name=="partial") {
+            Write("Data/data/data.105.part",Bytes("unfinished"));
+            var check=typeof(Installer).GetMethod("RootCheck",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
+            try {check.Invoke(app,null);Console.WriteLine("part_with_build_info: preflight accepted");}
+            catch(System.Reflection.TargetInvocationException) {Console.WriteLine("part_with_build_info: rejected");}
+            return;
+        }
+        if(name=="revert") {
+            Console.WriteLine("original_metadata: superseded="+app.IsSupersededByLauncherUpdate()+" installed="+app.Installed+" partial="+app.Partial);
+            return;
+        }
+        string path=name=="volume"?SyntheticNew[0]:name=="original"?SyntheticOrig[1]:SyntheticNew[3];
+        var modified=File.ReadAllBytes(P(path)); modified[0]^=1;
+        Write(path,modified);
+        bool blocked=false;
+        try {app.Run("restore");} catch(InvalidOperationException){blocked=true;}
+        bool preserved=File.Exists(P(path)) && File.ReadAllBytes(P(path)).SequenceEqual(modified);
+        bool saved=Directory.GetFiles(P(backup),Path.GetFileName(path),SearchOption.AllDirectories).Any(k=>File.ReadAllBytes(k).SequenceEqual(modified));
+        Console.WriteLine(name+" "+phase+" blocked="+blocked+" preserved_in_place="+preserved+" saved_in_backup="+saved);
+    }
+    public static void Main(string[] args) {
+        Console.OutputEncoding=new UTF8Encoding(false);
+        int i=0;
+        Action<string,string,bool> test=(name,stage,patched)=>{
+            root=Path.Combine(args[0],(++i).ToString());
+            Seed(name,Guid.NewGuid().ToString("N"),stage,19,patched,true,false);
+        };
+        test("index","installed",true);
+        test("index","installing",false);
+        test("index","restoring",false);
+        test("original","restoring",false);
+        test("volume","installed",true);
+        test("partial","installed",true);
+        test("revert","installed",false);
+        var data=NativePayloadData.Parse(File.ReadAllBytes("payload.bin"));
+        Console.WriteLine("donor entries="+data.DonorAssets.Count+" all_mode0="+data.DonorAssets.Count(d=>d.Fids.All(f=>f.Mode==0))+" mode0_refs="+data.DonorAssets.Sum(d=>d.Fids.Count(f=>f.Mode==0)));
+    }
+}
+"""
+    (tmp/'Probes.cs').write_text(src,encoding='utf8')
+    result['probes']=run(tmp/'Probes.cs','Probes','extra')
+    print('baseline',len(result['baseline']),*result['probes'],sep='\n')
+    check(all('blocked=True preserved_in_place=True' in row for row in result['probes'][:5]))
+    check('rejected' in result['probes'][5])
+    if '--check' in __import__('sys').argv: raise SystemExit(0)
+    import io
+    readme="""OctoCN 5.5.3 简体中文测试版（Windows x64）
+本包已做离线合成回归，尚未实机验收。建议先用独立副本。
+1. 关闭游戏和 Octo 启动器。解压并运行本包 EXE，选择含 Data 和 _forever_ 的游戏根目录。
+2. 如有 5.5.0、5.5.1 或 5.5.2 活动记录，先在本工具点「还原英文」。请勿叠装或删除备份。
+3. 点「检查文件」再安装。默认只合入文字、界面和可用字体，保留原版贴图。
+   可选战网贴图仅采用有英文原件依据、格式和长度校验通过的 BLP2。缺失及变动项保留原版。
+4. 关闭工具，从官方 Octo 启动器点 Play。工具不会启动游戏或改写 Config.wtf。
+5. 大版本更新前建议先还原英文。更新完成后重新检查并安装。已经更新时请用本工具检查，
+   新构建和索引一致时可重装。检测到混合版本或下载残留时会停止，请完成官方更新及校验。
+   若只恢复了原构建指针，请按提示先还原英文。不要手工复制上一阶段索引。
+6. 若重装中断，首次还原只撤销未完成事务。保留旧记录时请按提示再检查。
+   差异报告在 OctoCN-Community553/backups/<本次编号>/changes.txt。
+7. 新增内容、改写的词条或无法可靠识别的表可能保留英文。第三方插件仍可能识别为 enUS。
+   若官方限制资源修改，可还原后选择「仅装提示」，只提供部分中文名称提示。
+"""
+    buf=io.BytesIO()
+    with zipfile.ZipFile(buf,'w',compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(name,new)
+        zf.writestr('使用说明.txt',readme.encode('utf-8-sig'))
+        zf.writestr('SHA256.txt',sha(new)+'  '+name)
+    dest=out/'OctoCN-5.5.3-PlayerTest.zip'
+    with zipfile.ZipFile(io.BytesIO(buf.getvalue())) as zf:
+        check(zf.testzip() is None and zf.read(name)==new)
+    with dest.open('xb') as f:f.write(buf.getvalue())
+    result.update(zip=dest.name,zip_sha256=sha(dest.read_bytes()))
+    print(dest)
+finally:
+    report.write_text(json.dumps(result,indent=2),encoding='utf8')
+    check(tmp.parent==parent and tmp.resolve()==tmp and tmp.name=='octocn-code-'+token and (tmp/'.owner').read_text()==token)
+    for p in tmp.rglob('*'):
+        check(p.resolve()==p and not p.is_junction() and not p.is_symlink() and p.name!='.git' and (not p.is_file() or p.stat().st_nlink==1))
+    shutil.rmtree(tmp)
+    result['removed']=not tmp.exists()
+    report.write_text(json.dumps(result,indent=2),encoding='utf8')
+    print(report,result['removed'])

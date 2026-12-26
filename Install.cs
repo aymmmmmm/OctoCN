@@ -1,0 +1,1734 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+internal sealed class NativePayloadData {
+    public byte[][] Specs;
+    public readonly List<EmbeddedAssetItem> EmbeddedAssets = new List<EmbeddedAssetItem>();
+    public readonly List<Db2TableSpec> Db2Tables = new List<Db2TableSpec>();
+    public readonly List<LuaScriptSpec> UiScripts = new List<LuaScriptSpec>();
+    public readonly List<DonorAssetItem> DonorAssets = new List<DonorAssetItem>();
+
+    public sealed class EmbeddedAssetItem {
+        public byte[] EKey;
+        public byte[] ZhCKey;
+        public int RawSize;
+        public int[] Fids;
+        public byte[] Blte;
+    }
+
+    public sealed class DonorAssetItem {
+        public byte[] PreferredEKey;
+        public byte[] OrigZhCKey;
+        public int BlteSize;
+        public int ZhRawSize;
+        public byte ZhSpecIdx;
+        public byte[] BlteSha256;
+        public FallbackSpec[] Fids;
+    }
+
+    public static NativePayloadData Parse(byte[] raw) {
+        var d = new NativePayloadData();
+        using (var ms = new MemoryStream(raw, false))
+        using (var r = new BinaryReader(ms, Encoding.UTF8)) {
+            int specCount = r.ReadUInt16();
+            d.Specs = new byte[specCount][];
+            for (int i = 0; i < specCount; i++) {
+                int len = r.ReadUInt16();
+                d.Specs[i] = r.ReadBytes(len);
+            }
+
+            int embCount = r.ReadInt32();
+            for (int i = 0; i < embCount; i++) {
+                var e = new EmbeddedAssetItem();
+                e.EKey = r.ReadBytes(16);
+                e.ZhCKey = r.ReadBytes(16);
+                e.RawSize = r.ReadInt32();
+                int fc = r.ReadByte();
+                e.Fids = new int[fc];
+                for (int k = 0; k < fc; k++) e.Fids[k] = r.ReadInt32();
+                int blen = r.ReadInt32();
+                e.Blte = r.ReadBytes(blen);
+                d.EmbeddedAssets.Add(e);
+            }
+
+            int db2Count = r.ReadInt32();
+            for (int i = 0; i < db2Count; i++) {
+                var t = new Db2TableSpec();
+                t.Fid = r.ReadInt32();
+                t.LayoutHash = r.ReadUInt32();
+                t.FieldCount = r.ReadUInt16();
+                t.HasIdCol = r.ReadByte() != 0;
+                t.ExpectedIdCol = r.ReadUInt16();
+                int tcLen = r.ReadByte();
+                t.TextCols = new ushort[tcLen];
+                for (int k = 0; k < tcLen; k++) t.TextCols[k] = r.ReadUInt16();
+                t.Mode = r.ReadByte();
+                t.IsFixed2 = r.ReadByte() != 0;
+                int nameLen = r.ReadUInt16();
+                t.TableName = Encoding.UTF8.GetString(r.ReadBytes(nameLen));
+                t.Base70938EnCKey = r.ReadBytes(16);
+                t.TargetB2ZhCKey = r.ReadBytes(16);
+                if (t.Mode == 2) {
+                    t.DonorZhEKey = r.ReadBytes(16);
+                    t.DonorZhCKey = r.ReadBytes(16);
+                    t.DonorRawSize = r.ReadInt32();
+                    int dBlobLen = r.ReadInt32();
+                    t.DonorBlob = r.ReadBytes(dBlobLen);
+                }
+                int rowOpsCount = r.ReadInt32();
+                if (rowOpsCount > 0) {
+                    t.RowsByKey = new Dictionary<ulong, Db2RowTranslation>(rowOpsCount);
+                    for (int k = 0; k < rowOpsCount; k++) {
+                        var tr = new Db2RowTranslation();
+                        tr.RowId = r.ReadUInt32();
+                        tr.ColOrd = r.ReadByte();
+                        tr.OrigEnMd5 = r.ReadUInt64();
+                        tr.TrimEnMd5 = r.ReadUInt64();
+                        int zLen = r.ReadInt32();
+                        tr.ZhText = Encoding.UTF8.GetString(r.ReadBytes(zLen));
+                        t.RowsByKey[((ulong)tr.RowId << 8) | tr.ColOrd] = tr;
+                    }
+                }
+                d.Db2Tables.Add(t);
+            }
+
+            int uiCount = r.ReadInt32();
+            for (int i = 0; i < uiCount; i++) {
+                var u = new LuaScriptSpec();
+                u.Fid = r.ReadInt32();
+                u.Base70938CKey = r.ReadBytes(16);
+                u.TargetB2CKey = r.ReadBytes(16);
+                u.IsHost = r.ReadByte() != 0;
+                u.HostProviderPrefixBytes = r.ReadInt32();
+                int hCount = r.ReadUInt16();
+                u.Hunks = new LuaHunkSpec[hCount];
+                for (int k = 0; k < hCount; k++) {
+                    var h = new LuaHunkSpec();
+                    h.Flags = r.ReadByte();
+                    int coLen = r.ReadInt32();
+                    int cnLen = r.ReadInt32();
+                    int roLen = r.ReadInt32();
+                    int rnLen = r.ReadInt32();
+                    h.CtxOld = Encoding.UTF8.GetString(r.ReadBytes(coLen));
+                    h.CtxNew = Encoding.UTF8.GetString(r.ReadBytes(cnLen));
+                    h.CoreOld = Encoding.UTF8.GetString(r.ReadBytes(roLen));
+                    h.CoreNew = Encoding.UTF8.GetString(r.ReadBytes(rnLen));
+                    u.Hunks[k] = h;
+                }
+                d.UiScripts.Add(u);
+            }
+
+            int donorCount = r.ReadInt32();
+            for (int i = 0; i < donorCount; i++) {
+                var da = new DonorAssetItem();
+                da.PreferredEKey = r.ReadBytes(16);
+                da.OrigZhCKey = r.ReadBytes(16);
+                da.BlteSize = r.ReadInt32();
+                da.ZhRawSize = r.ReadInt32();
+                da.ZhSpecIdx = r.ReadByte();
+                da.BlteSha256 = r.ReadBytes(32);
+                int fc = r.ReadByte();
+                da.Fids = new FallbackSpec[fc];
+                for (int k = 0; k < fc; k++) {
+                    var fb = new FallbackSpec();
+                    fb.OrigZhCKey = da.OrigZhCKey;
+                    fb.Fid = r.ReadInt32();
+                    fb.Mode = r.ReadByte();
+                    if (fb.Mode == 1 || fb.Mode == 2) {
+                        fb.EnCKey = r.ReadBytes(16);
+                        fb.EnEKey9 = r.ReadBytes(9);
+                        fb.EnBlobLen = r.ReadInt32();
+                        fb.EnRawSize = r.ReadInt32();
+                        fb.EnSpecIdx = r.ReadByte();
+                        fb.EnGroupA = r.ReadUInt32();
+                        fb.EnGroupB = r.ReadUInt32();
+                        fb.EnGroupFlag = r.ReadByte();
+                        fb.EnHasName = r.ReadByte() != 0;
+                        fb.EnNameHash = r.ReadBytes(8);
+                    }
+                    da.Fids[k] = fb;
+                }
+                d.DonorAssets.Add(da);
+            }
+
+            if (ms.Position != ms.Length)
+                throw new InvalidDataException("安装包原生载荷长度不对齐。");
+        }
+        return d;
+    }
+}
+
+internal sealed partial class Installer {
+    public const string Store = "OctoCN-Community553", Manager = "OctoCN-553.exe";
+    public const string Addon = "_forever_/Interface/AddOns/OctoCN53";
+    const string Toc = "OctoCN53.toc", Lua = "Names.lua";
+    const string Build = ".build.info", Mem = "Data/data/shmem", Wtf = "_forever_/WTF/Config.wtf";
+    string storeDir=Store;
+    string State {get{return storeDir+"/active.txt";}}
+    string Pending {get{return storeDir+"/pending.txt";}}
+    bool HasPending {get{return File.Exists(P(Pending));}}
+    string Journal {get{return HasPending?Pending:State;}}
+    public static readonly string[] Links = { "还原英文5.5.3.cmd" };
+
+    static readonly string[] LegacyStores = {
+        "OctoCN-Community41", "OctoCN-Community50", "OctoCN-Community501", "OctoCN-Community502",
+        "OctoCN-Community503", "OctoCN-Community504", "OctoCN-Community505", "OctoCN-Community506",
+        "OctoCN-Community507", "OctoCN-Community508", "OctoCN-Community509", "OctoCN-Community510",
+        "OctoCN-Community5100", "OctoCN-Community511", "OctoCN-Community512", "OctoCN-Community513",
+        "OctoCN-Community514", "OctoCN-Community515", "OctoCN-Community516", "OctoCN-Community520",
+        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552"
+    };
+
+    static readonly Encoding Latin = Encoding.GetEncoding(28591);
+    public readonly string Root;
+    readonly string source;
+    readonly Action<int, string> progress;
+    public string Donor;
+    public bool AllowNoDonor;
+    public bool TextOnly;
+    public string Result = "";
+    string transaction;
+
+    string BackupDir { get { return storeDir + "/backups/" + transaction + "/"; } }
+    string StageDir { get { return storeDir + "/staging/" + transaction + "/"; } }
+    string PlanRel { get { return BackupDir + "plan.txt"; } }
+
+    public bool Installed { get { return File.Exists(P(State)) || HasPending; } }
+    public bool Partial { get { return Directory.Exists(P(Addon)); } }
+
+    public bool IsSupersededByLauncherUpdate() {
+        try {
+            if (!Installed || HasPending || !File.Exists(P(Build))) return false;
+            string[] info = File.ReadAllLines(P(State));
+            if (info.Length != 2 || !Regex.IsMatch(info[0], "^[a-f0-9]{32}$") || info[1] != "installed") return false;
+            string planPath = P(storeDir + "/backups/" + info[0] + "/plan.txt");
+            if (!File.Exists(planPath)) return false;
+            string newBuildHash = null;
+            foreach (string line in File.ReadAllLines(planPath, Encoding.UTF8)) {
+                string[] f = line.Split('|');
+                if (f.Length == 3 && f[1] == Build) {
+                    if (f[0] == "NEW") newBuildHash = f[2];
+
+                }
+            }
+            if (string.IsNullOrEmpty(newBuildHash)) return false;
+            string curHash = CascHash.Sha256File(P(Build));
+            return curHash != newBuildHash;
+        } catch {
+            return false;
+        }
+    }
+
+    static void Need(bool ok, string msg) { if (!ok) throw new InvalidOperationException(msg); }
+
+    public Installer(string path, string package, Action<int, string> cb) {
+        Need(!string.IsNullOrWhiteSpace(path) && Path.IsPathRooted(path), "请选择游戏目录。");
+        Root = Path.GetFullPath(path).TrimEnd('\\');
+        Need(Root.Length > 3 && Root.Length <= 112 && Regex.IsMatch(Root, @"^[a-zA-Z]:\\") && Directory.Exists(Root),
+            "请选择本地游戏目录，路径不能超过 112 个字符。");
+        source = package;
+        progress = cb ?? ((a, b) => { });
+        CheckTree(Root);
+    }
+
+    public static void CheckTree(string p) {
+        for (var q = p; !string.IsNullOrEmpty(q); q = Path.GetDirectoryName(q)) {
+            try {
+                Need((File.GetAttributes(q) & FileAttributes.ReparsePoint) == 0, "不支持链接目录或重定向文件: " + q);
+            } catch (FileNotFoundException) { } catch (DirectoryNotFoundException) { }
+        }
+    }
+
+    public string P(string rel) {
+        string p = Path.GetFullPath(Path.Combine(Root, rel.Replace('/', '\\')));
+        Need(p.StartsWith(Root + "\\", StringComparison.OrdinalIgnoreCase), "路径不在游戏目录中。");
+        CheckTree(p);
+        return p;
+    }
+
+    void Atomic(string rel, byte[] bytes, bool replace) {
+        string p = P(rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(p));
+        string tmp = Path.Combine(Path.GetDirectoryName(p), Guid.NewGuid().ToString("N").Substring(0, 16) + ".tmp");
+        bool created = false;
+        try {
+            using (var f = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+                created = true;
+                f.Write(bytes, 0, bytes.Length);
+                f.Flush(true);
+            }
+            P(rel);
+            if (replace && File.Exists(p)) File.Replace(tmp, p, null);
+            else File.Move(tmp, p);
+        } finally {
+            if (created && File.Exists(tmp)) File.Delete(tmp);
+        }
+    }
+
+    static readonly string[] BusyProcs = { "Wow", "OctoLauncher", "svptr-install", "aria2c" };
+    internal static void Idle() {
+#if TEST
+        if (Test.ForceBusy) throw new InvalidOperationException("游戏运行中");
+#else
+        foreach (string name in BusyProcs) {
+            Process[] list = Process.GetProcessesByName(name);
+            foreach (var proc in list) proc.Dispose();
+            Need(list.Length == 0, "请先退出游戏和启动器，并等待下载完成。\n检测到进程: " + name + ".exe");
+        }
+#endif
+    }
+
+    public static bool IsSetup(string path) {
+        try { return File.Exists(path) && new FileInfo(path).Length > Map.PayloadSize; }
+        catch { return false; }
+    }
+
+    byte[] ReadStubAndVerifyPayload(FileStream fs) {
+        long stubLen = fs.Length - Map.PayloadSize;
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.3 安装包运行此操作。");
+        fs.Position = 0;
+        byte[] stub = new byte[(int)stubLen];
+        Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
+        using (var sha = SHA256.Create()) {
+            string actual = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+            Need(actual == Map.PayloadSha256, "安装包数据校验未通过，请重新解压或获取。");
+        }
+        fs.Position = stubLen;
+        return stub;
+    }
+
+    static byte[] ReadExact(BinaryReader r, int count) {
+        byte[] b = r.ReadBytes(count);
+        Need(b.Length == count, "安装包载荷读取不完整。");
+        return b;
+    }
+
+    static byte[] InflateRaw(byte[] packed, int expectedLen) {
+        byte[] result = new byte[expectedLen];
+        using (var ms = new MemoryStream(packed, false))
+        using (var ds = new DeflateStream(ms, CompressionMode.Decompress)) {
+            int read = 0;
+            while (read < expectedLen) {
+                int got = ds.Read(result, read, expectedLen - read);
+                Need(got > 0, "载荷解压长度不足。");
+                read += got;
+            }
+            Need(ds.ReadByte() == -1, "载荷解压存在多余尾部。");
+        }
+        return result;
+    }
+
+    void ReadPayloadSections(FileStream fs, bool needNative, out byte[] compatNames, out NativePayloadData nativeData) {
+        compatNames = null; nativeData = null;
+        var r = new BinaryReader(fs, Encoding.ASCII, true);
+        byte[] magic = ReadExact(r, 8);
+        Need(Encoding.ASCII.GetString(magic, 0, 6) == "OCN540" && magic[6] == 1 && magic[7] == 0, "安装包格式标记不匹配。");
+
+        int rawNamesLen = r.ReadInt32();
+        int packedNamesLen = r.ReadInt32();
+        byte[] namesSha = ReadExact(r, 32);
+        byte[] packedNames = ReadExact(r, packedNamesLen);
+        compatNames = InflateRaw(packedNames, rawNamesLen);
+        Need(CascHash.BytesEqual(CascHash.Sha256Bytes(compatNames, 0, compatNames.Length), namesSha) &&
+             CascHash.Hex(namesSha) == Map.CompatNamesSha256, "兼容词表校验失败。");
+
+        if (!needNative) return;
+        int unpLen = r.ReadInt32();
+        int compLen = r.ReadInt32();
+        byte[] unpSha = ReadExact(r, 32);
+        byte[] compBytes = ReadExact(r, compLen);
+        byte[] unpBytes = InflateRaw(compBytes, unpLen);
+        Need(CascHash.BytesEqual(CascHash.Sha256Bytes(unpBytes, 0, unpBytes.Length), unpSha), "原生构建载荷校验失败。");
+        nativeData = NativePayloadData.Parse(unpBytes);
+    }
+
+    void RootCheck() {
+        Need(File.Exists(P(".octo-forever")) && Directory.Exists(P("Data/data")) && File.Exists(P("_forever_/Wow.exe")),
+            "请选择含 Data 和 _forever_ 的 OctoWoW Forever 游戏根目录。");
+        CheckNoDownloads();
+        if (!File.Exists(P(Build))) {
+            throw new InvalidOperationException("未找到 .build.info，请先完成启动器校验。");
+        }
+        Need(!File.Exists(P("OctoCN_70938/active.json")), "检测到旧开发版汉化记录，请先用原来的还原入口恢复英文。");
+        foreach (string s in LegacyStores) {
+            if (File.Exists(P(s + "/active.txt"))) {
+                string label = s.Replace("OctoCN-Community", "");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.3。");
+            }
+        }
+    }
+
+    static byte[] MenuBytes(int id) {
+        return Encoding.ASCII.GetBytes("## Interface: " + id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\r\n## Title: OctoCN53\r\n## Notes: Simplified Chinese display names\r\nNames.lua\r\n");
+    }
+
+    int InterfaceID() {
+        if (!File.Exists(P(Wtf))) return 16001;
+        var m = Regex.Match(Latin.GetString(File.ReadAllBytes(P(Wtf))), @"(?im)^SET\s+engineSurveyPatch\s+""([1-9][0-9]{4,5})""");
+        return m.Success ? int.Parse(m.Groups[1].Value) : 16001;
+    }
+
+    void CheckAddonIntact() {
+        string dir = P(Addon);
+        Need(Directory.GetFileSystemEntries(dir).Length == 2, "兼容插件目录包含其他文件，已保留不自动修改。");
+        Need(File.Exists(P(Addon + "/" + Lua)) && CascHash.Sha256File(P(Addon + "/" + Lua)) == Map.CompatNamesSha256,
+            "兼容插件词表内容已被外部更改，已保留。");
+        byte[] toc = File.ReadAllBytes(P(Addon + "/" + Toc));
+        var m = Regex.Match(Encoding.ASCII.GetString(toc), @"^## Interface: ([1-9][0-9]{4,5})\r\n");
+        Need(m.Success && CascHash.BytesEqual(toc, MenuBytes(int.Parse(m.Groups[1].Value))), "兼容插件配置已改变，已保留。");
+    }
+
+    void RemoveAddon() {
+        CheckAddonIntact();
+        Idle();
+        string tmp = P(Addon + "-" + Guid.NewGuid().ToString("N"));
+        Directory.Move(P(Addon), tmp);
+        File.Delete(Path.Combine(tmp, Lua));
+        File.Delete(Path.Combine(tmp, Toc));
+        Directory.Delete(tmp);
+        Result = "已移除兼容中文提示插件。原版游戏文件未改动。";
+    }
+
+    void EnsureSupplementAddon(byte[] compatNames) {
+        if (Partial) { CheckAddonIntact(); return; }
+        string rel = Addon + "-" + Guid.NewGuid().ToString("N");
+        string tmp = P(rel);
+        Directory.CreateDirectory(tmp);
+        try {
+            Atomic(rel + "/" + Lua, compatNames, false);
+            Atomic(rel + "/" + Toc, MenuBytes(InterfaceID()), false);
+            Need(CascHash.Sha256File(P(rel + "/" + Lua)) == Map.CompatNamesSha256, "写入补充词表校验失败。");
+            Directory.Move(tmp, P(Addon));
+        } finally {
+            if (Directory.Exists(tmp)) {
+                foreach (string n in new[] { Lua, Toc }) if (File.Exists(Path.Combine(tmp, n))) File.Delete(Path.Combine(tmp, n));
+                Directory.Delete(tmp);
+            }
+        }
+    }
+
+    void InstallAddonFallback(byte[] compatNames, string reason) {
+        Idle();
+        EnsureSupplementAddon(compatNames);
+        Result = "底层 CASC 容器格式不兼容（" + reason + "），已自动安装兼容中文提示插件。\r\n请从 Octo 启动器进入游戏并启用 OctoCN53。";
+    }
+
+    // The optional asset list is not a type guarantee. Never route foreign DB2,
+    // scripts or models through the English texture branch, even on exact hash hits.
+    internal static bool IsTexture(byte[] raw) {
+        if (raw==null || raw.Length<148 || raw[0]!=66 || raw[1]!=76 || raw[2]!=80 || raw[3]!=50) return false;
+        uint w=BitConverter.ToUInt32(raw,12), h=BitConverter.ToUInt32(raw,16);
+        if (w==0 || h==0 || w>32768 || h>32768) return false;
+        for(int n=0;n<16;n++) {
+            uint off=BitConverter.ToUInt32(raw,20+n*4), size=BitConverter.ToUInt32(raw,84+n*4);
+            if(n!=0 && off==0 && size==0) continue;
+            if(off<148 || size==0 || (long)off+size>raw.Length) return false;
+        }
+        return true;
+    }
+
+    internal static bool AcceptTexture(byte[] blob,byte[] ek,byte[] ck,out int size) {
+        size=0;
+        try {
+            byte[] raw=BlteCodec.Decode(blob,ek,ck);
+            if (!IsTexture(raw)) return false;
+            size=raw.Length;
+            return true;
+        } catch (InvalidDataException) {return false;}
+          catch (IOException) {return false;}
+    }
+
+    internal static bool CanBindTexture(FallbackSpec fb,byte[] liveKey) {
+        return (fb.Mode==1 || fb.Mode==2) && liveKey!=null && fb.EnCKey!=null &&
+            CascHash.BytesEqual(liveKey,fb.EnCKey);
+    }
+
+    internal static void VerifyTable(byte[] raw,int id) {
+        Need(raw!=null && raw.Length>=204 && Encoding.ASCII.GetString(raw,0,4)=="WDC5" &&
+            204L+40L*BitConverter.ToUInt32(raw,200)<=raw.Length &&
+            BitConverter.ToUInt32(raw,168)==1u,"拒绝写入语言或格式不匹配的表 "+id);
+    }
+
+    sealed class DonorProbeSummary {
+        public bool HasDonor;
+        public string DonorVersion = "未选择";
+        public int ExactMatches;
+        public int CrossVersionFidMatches;
+        public int EnFallbacks;
+        public int StrippedOverlays;
+        public readonly Dictionary<int, IdxLocation> ExactLocsByAssetIdx = new Dictionary<int, IdxLocation>();
+        public readonly Dictionary<int, CascRecord> CrossVersionRecordsByFid = new Dictionary<int, CascRecord>();
+    }
+
+    DonorProbeSummary ProbeDonor(NativePayloadData native, Action<int, string> prog) {
+        var sum = new DonorProbeSummary();
+        if (TextOnly || string.IsNullOrWhiteSpace(Donor)) {
+            Need(TextOnly || AllowNoDonor, "请选择战网客户端目录，或在提示时确认跳过战网贴图提取。");
+            foreach (var da in native.DonorAssets) {
+                foreach (var fb in da.Fids) {
+                    if (fb.Mode == 1 || fb.Mode == 2) sum.EnFallbacks++;
+                    else sum.StrippedOverlays++;
+                }
+            }
+            return sum;
+        }
+
+        string dRoot = Path.GetFullPath(Donor).TrimEnd('\\');
+        CheckTree(dRoot);
+        Need(!string.Equals(dRoot, Root, StringComparison.OrdinalIgnoreCase) && !File.Exists(Path.Combine(dRoot, ".octo-forever")),
+            "不能将当前 Octo 客户端自身选作战网资源目录。");
+        Need(File.Exists(Path.Combine(dRoot, Build)) && Directory.Exists(Path.Combine(dRoot, "Data", "data")),
+            "所选目录不是有效的战网魔兽世界目录（缺少 .build.info 或 Data\\data）。");
+
+        prog(12, "正在扫描战网客户端资源索引…");
+        CascStoreReader reader;
+        try { reader = new CascStoreReader(dRoot,true); }
+        catch (Exception ex) {
+            if (!(ex is InvalidDataException || ex is IOException || ex is InvalidOperationException || ex is FormatException)) throw;
+            prog(13,"战网索引不兼容，继续使用内置中文词库。");
+            return new DonorProbeSummary { DonorVersion="战网索引不兼容" };
+        }
+        using (var dStore = reader) {
+            sum.HasDonor = true;
+            sum.DonorVersion = dStore.Product + " " + dStore.Version;
+
+            var exactCandidates = new List<Tuple<int, IdxLocation>>();
+            var unmatchedAssets = new List<int>();
+            for (int i = 0; i < native.DonorAssets.Count; i++) {
+                var da = native.DonorAssets[i];
+                if (!da.Fids.Any(f=>f.Mode==1 || f.Mode==2)) continue;
+                byte[] ek9 = CascHash.Slice(da.PreferredEKey, 0, 9);
+                IdxLocation loc;
+                if (dStore.TryGetLocation(ek9, out loc) && (loc.Size == da.BlteSize + 30 || loc.Size == da.BlteSize)) {
+                    exactCandidates.Add(Tuple.Create(i, loc));
+                } else {
+                    unmatchedAssets.Add(i);
+                }
+            }
+
+            exactCandidates.Sort((x, y) => {
+                int c = x.Item2.Volume.CompareTo(y.Item2.Volume);
+                return c != 0 ? c : x.Item2.Offset.CompareTo(y.Item2.Offset);
+            });
+
+            int checkedCnt = 0;
+            foreach (var cand in exactCandidates) {
+                int i = cand.Item1;
+                var da = native.DonorAssets[i];
+                try {
+                    byte[] blte = dStore.ReadBlob(cand.Item2, da.BlteSize);
+                    if (CascHash.BytesEqual(CascHash.Sha256Bytes(blte, 0, blte.Length), da.BlteSha256)) {
+                        int decodedSize;
+                        if (!AcceptTexture(blte,da.PreferredEKey,da.OrigZhCKey,out decodedSize)) continue;
+                        da.ZhRawSize=decodedSize;
+                        sum.ExactLocsByAssetIdx[i] = cand.Item2;
+                        sum.ExactMatches++;
+                    } else {
+                        unmatchedAssets.Add(i);
+                    }
+                } catch {
+                    unmatchedAssets.Add(i);
+                }
+                checkedCnt++;
+                if (checkedCnt % 2000 == 0)
+                    prog(12 + (checkedCnt * 14 / Math.Max(1, exactCandidates.Count)), "正在校验战网中文贴图 (" + checkedCnt + "/" + exactCandidates.Count + ")…");
+            }
+
+            if (unmatchedAssets.Count > 0) {
+                try {
+                    prog(27, "正在尝试跨版本提取战网 zhCN 同 ID 资源…");
+                    byte[] dRootManifest = dStore.ReadManifest("root");
+                    if (dRootManifest.Length >= 24 && dRootManifest[0] == 'T' && dRootManifest[1] == 'S' && dRootManifest[2] == 'F' && dRootManifest[3] == 'M' &&
+                        BitConverter.ToInt32(dRootManifest, 8) == 2) {
+                        var wantedFids = new HashSet<int>();
+                        foreach (int idx in unmatchedAssets) foreach (var fb in native.DonorAssets[idx].Fids) wantedFids.Add(fb.Fid);
+
+                        var fidToDonorZhCk = new Dictionary<int, byte[]>();
+                        int p = BitConverter.ToInt32(dRootManifest, 4);
+                        while (p + 17 <= dRootManifest.Length) {
+                            int n = BitConverter.ToInt32(dRootManifest, p);
+                            uint mask = BitConverter.ToUInt32(dRootManifest, p + 4);
+                            uint a = BitConverter.ToUInt32(dRootManifest, p + 8);
+                            uint b = BitConverter.ToUInt32(dRootManifest, p + 12);
+                            bool hasNames = ((a | b) & 0x10000000u) == 0;
+                            int body = n * (hasNames ? 28 : 20);
+                            if (n < 0 || p + 17 + body > dRootManifest.Length) break;
+                            if ((mask & 64u) != 0) {
+                                int fid = -1;
+                                for (int k = 0; k < n; k++) {
+                                    fid += BitConverter.ToInt32(dRootManifest, p + 17 + 4 * k) + 1;
+                                    if (wantedFids.Contains(fid) && (mask == 64u || !fidToDonorZhCk.ContainsKey(fid))) {
+                                        fidToDonorZhCk[fid] = CascHash.Slice(dRootManifest, p + 17 + 4 * n + 16 * k, 16);
+                                    }
+                                }
+                            }
+                            p += 17 + body;
+                        }
+
+                        if (fidToDonorZhCk.Count > 0) {
+                            var ckHexSet = new HashSet<string>(fidToDonorZhCk.Values.Select(CascHash.Hex), StringComparer.Ordinal);
+                            byte[] dEnc = dStore.ReadManifest("encoding");
+                            var dEncMap = CascStoreReader.ParseEncodingCKeys(dEnc, ckHexSet);
+
+                            var stillUnmatched = new List<int>();
+                            foreach (int idx in unmatchedAssets) {
+                                var da = native.DonorAssets[idx];
+                                bool allResolved = true;
+                                var resolvedForDa = new List<Tuple<int, CascRecord>>();
+                                foreach (var fb in da.Fids) {
+                                    byte[] dCk;
+                                    List<byte[]> dEks;
+                                    if (!fidToDonorZhCk.TryGetValue(fb.Fid, out dCk) || !dEncMap.TryGetValue(CascHash.Hex(dCk), out dEks)) {
+                                        allResolved = false; break;
+                                    }
+                                    IdxLocation dLoc = default(IdxLocation);
+                                    byte[] chosenEk = null;
+                                    foreach (var candEk in dEks) {
+                                        if (dStore.TryGetLocation(CascHash.Slice(candEk, 0, 9), out dLoc)) { chosenEk = candEk; break; }
+                                    }
+                                    if (chosenEk == null) { allResolved = false; break; }
+                                    try {
+                                        byte[] rawDecoded = BlteCodec.Decode(dStore.ReadBlob(dLoc), chosenEk, dCk);
+                                        if (!IsTexture(rawDecoded) || fb.Mode==0 || fb.EnCKey==null) { allResolved=false; break; }
+                                        byte[] newCk, newEk;
+                                        byte[] reEncoded = BlteCodec.Encode(rawDecoded, out newCk, out newEk);
+                                        resolvedForDa.Add(Tuple.Create(fb.Fid, new CascRecord {
+                                            OldCKey = fb.EnCKey,
+                                            CKey = newCk,
+                                            EKey = newEk,
+                                            RawSize = rawDecoded.Length,
+                                            Blob = reEncoded
+                                        }));
+                                    } catch {
+                                        allResolved = false; break;
+                                    }
+                                }
+                                if (allResolved && resolvedForDa.Count > 0) {
+                                    foreach (var pair in resolvedForDa) sum.CrossVersionRecordsByFid[pair.Item1] = pair.Item2;
+                                    sum.CrossVersionFidMatches++;
+                                } else {
+                                    stillUnmatched.Add(idx);
+                                }
+                            }
+                            unmatchedAssets = stillUnmatched;
+                        }
+                    }
+                } catch {
+                }
+            }
+
+            foreach (int idx in unmatchedAssets) {
+                foreach (var fb in native.DonorAssets[idx].Fids) {
+                    if (fb.Mode == 1 || fb.Mode == 2) sum.EnFallbacks++;
+                    else sum.StrippedOverlays++;
+                }
+            }
+        }
+        return sum;
+    }
+
+    sealed class DynamicMergePlan {
+        public bool ContainerSupported;
+        public string IncompatReason = "";
+        public byte[] OrigRoot;
+        public byte[] OrigVfsRoot;
+        public byte[] OrigVfs9, EnglishKey;
+        public byte[] OrigEncoding;
+
+        public readonly Dictionary<int, CascRecord> ChangedDb2AndAssets = new Dictionary<int, CascRecord>();
+        public readonly Dictionary<int, CascRecord> SharedUi = new Dictionary<int, CascRecord>();
+        public readonly Dictionary<int, byte[]> LiveEnCKeyByFid = new Dictionary<int, byte[]>();
+
+        public int Fonts;
+        public int ExactBaselineDb2Tables;
+        public int HotfixMergedDb2Tables;
+        public int UnchangedDonorDb2Tables;
+        public int PassthroughEnglishDb2Tables;
+        public int AppliedDb2Fields;
+        public int SkippedHotfixedDb2Fields;
+
+        public int ExactBaselineUiScripts;
+        public int HotfixPatchedUiScripts;
+        public int SkippedUiScripts;
+        public bool HostNeedsSupplementAddon;
+        public readonly List<string> Notes = new List<string>();
+    }
+
+    static int EstimateBlteRawSize(byte[] blte) {
+        if (blte == null || blte.Length < 8) return 0;
+        int hdrLen = (int)CascHash.ReadBE32(blte, 4);
+        if (hdrLen == 0) return Math.Max(0, blte.Length - 9);
+        if (hdrLen < 12 || blte[8] != 15) return 0;
+        int nBlocks = (blte[9] << 16) | (blte[10] << 8) | blte[11];
+        long total = 0;
+        for (int i = 0; i < nBlocks && 12 + i * 24 + 8 <= blte.Length; i++) {
+            total += CascHash.ReadBE32(blte, 12 + i * 24 + 4);
+        }
+        return (int)Math.Min(int.MaxValue, total);
+    }
+
+    // Verified native font files. Both the content and the compressed representation
+    // must match. Unknown files keep the client's own mapping until reviewed.
+    static readonly int[] FontIds = {615958,615960,615961,615962,615964,615970,615974};
+    static void MapFonts(CascStoreReader store, DynamicMergePlan mp,
+        Dictionary<string,List<byte[]>> enc, bool emit) {
+        var verified = new Dictionary<int,CascRecord>();
+        Action<int,string,string> source = (id,raw,packed) => {
+            byte[] key;
+            List<byte[]> encodings;
+            if (!mp.LiveEnCKeyByFid.TryGetValue(id,out key) || CascHash.Hex(key)!=raw ||
+                !enc.TryGetValue(raw,out encodings)) return;
+            var ek = encodings.FirstOrDefault(x=>CascHash.Hex(x)==packed);
+            IdxLocation loc;
+            if (ek==null || !store.TryGetLocation(CascHash.Slice(ek,0,9),out loc)) return;
+            try {
+                byte[] blob=store.ReadBlob(loc);
+                byte[] decoded=BlteCodec.Decode(blob,ek,key);
+                verified.Add(id,new CascRecord{ CKey=key,EKey=ek,RawSize=decoded.Length,
+                    cachedBlobSize=blob.Length,ExistingFont=true });
+            } catch (InvalidDataException) { return; }
+              catch (IOException) { return; }
+        };
+        source(615964,"73009320cda7ed64bca95bb10d757588","f622a11c55ee13a97dcedd7d1e4cdbad");
+        source(615970,"c2ca1233414044b813000d5c14bd0a0e","b06a317eaf8bd5166331ca2796015b73");
+        source(615974,"375fa8dfc930aaebd6b8e4ab4b26c29a","e2dfff92c883e2a321ced396767e79da");
+        Action<int,string,string,int> bind=(id,file,expected,preferred)=>{
+            byte[] prior;
+            if (!mp.LiveEnCKeyByFid.TryGetValue(id,out prior) || CascHash.Hex(prior)!=expected ||
+                File.Exists(Path.Combine(store.RootDir,"_forever_","Fonts",file))) return;
+            CascRecord r;
+            if (!verified.TryGetValue(preferred,out r) && !verified.TryGetValue(615974,out r)
+                && !verified.TryGetValue(615964,out r) && !verified.TryGetValue(615970,out r)) return;
+            if (emit) mp.ChangedDb2AndAssets.Add(id,new CascRecord{ OldCKey=prior,CKey=r.CKey,
+                EKey=r.EKey,RawSize=r.RawSize,cachedBlobSize=r.BlobSize,ExistingFont=true });
+            mp.Fonts++;
+        };
+        bind(615958,"ARIALN.TTF","1cff9f0f000906d82ff543eb55dfbad0",615964);
+        bind(615960,"FRIZQT__.TTF","87cd491cd119e8c7aa48b562d7482ed8",615974);
+        bind(615961,"SKURRI.TTF","9b04112f0c7b542b871af9c9dbad0527",615970);
+        bind(615962,"MORPHEUS.TTF","80adc70be5cf295215e9d0c7dcee3798",615974);
+    }
+
+    DynamicMergePlan BuildDynamicMergePlan(CascStoreReader baseStore, NativePayloadData native, bool encodeOutputs) {
+        var mp = new DynamicMergePlan();
+        try {
+            if(baseStore.Tags.IndexOf("enUS text",StringComparison.OrdinalIgnoreCase)<0){
+                mp.IncompatReason="当前构建没有英文文本标签，已保留原始资源。";
+                return mp;
+            }
+            if (baseStore.Tags.IndexOf("zhCN text", StringComparison.OrdinalIgnoreCase) >= 0) {
+                mp.IncompatReason = "当前构建已激活未记录的外部 zhCN 标签，请先用启动器校验修复";
+                return mp;
+            }
+            foreach (string req in new[] { "root", "vfs-root", "encoding" }) {
+                if (!baseStore.BuildConfig.ContainsKey(req)) {
+                    mp.IncompatReason = "构建配置缺少核心清单字段 " + req;
+                    return mp;
+                }
+            }
+
+            byte[] origRoot = baseStore.ReadManifest("root");
+            if (origRoot.Length < 24 || origRoot[0] != 'T' || origRoot[1] != 'S' || origRoot[2] != 'F' || origRoot[3] != 'M' ||
+                BitConverter.ToInt32(origRoot, 8) != 2) {
+                mp.IncompatReason = "ROOT 清单格式非 TSFM v2";
+                return mp;
+            }
+            byte[] origVfsRoot = baseStore.ReadManifest("vfs-root");
+            byte[] origVfs9 = TvfsBuilder.EnglishBranch(baseStore, origVfsRoot, out mp.EnglishKey);
+            if (origVfsRoot.Length < 38 || origVfs9.Length < 46 || origVfsRoot[0] != 'T' || origVfs9[0] != 'T') {
+                mp.IncompatReason = "TVFS 虚拟文件系统版本变化";
+                return mp;
+            }
+            byte[] origEnc = baseStore.ReadManifest("encoding");
+
+            if (encodeOutputs) {
+                mp.OrigRoot = origRoot;
+                mp.OrigVfsRoot = origVfsRoot;
+                mp.OrigVfs9 = origVfs9;
+                mp.OrigEncoding = origEnc;
+            }
+
+            var uiTargetSet = new HashSet<int>(native.UiScripts.Select(u => u.Fid));
+            var targets = new HashSet<int>(uiTargetSet);
+            targets.UnionWith(FontIds);
+            foreach (var item in native.Db2Tables) targets.Add(item.Fid);
+            foreach (var item in native.EmbeddedAssets) targets.UnionWith(item.Fids);
+            foreach (var item in native.DonorAssets) foreach (var f in item.Fids) targets.Add(f.Fid);
+            var liveUiCKeyByFid = mp.LiveEnCKeyByFid;
+
+            int p = BitConverter.ToInt32(origRoot, 4);
+            while (p + 17 <= origRoot.Length) {
+                int n = BitConverter.ToInt32(origRoot, p);
+                uint mask = BitConverter.ToUInt32(origRoot, p + 4);
+                uint a = BitConverter.ToUInt32(origRoot, p + 8);
+                uint b = BitConverter.ToUInt32(origRoot, p + 12);
+                byte flag = origRoot[p + 16];
+                bool hasNames = ((a | b) & 0x10000000u) == 0;
+                int body = n * (hasNames ? 28 : 20);
+                if (n < 0 || (long)p + 17 + (long)n * (hasNames ? 28 : 20) > origRoot.Length) {
+                    mp.IncompatReason = "ROOT 清单分组截断";
+                    return mp;
+                }
+                int fid = -1;
+                for (int i = 0; i < n; i++) {
+                    fid += BitConverter.ToInt32(origRoot, p + 17 + 4 * i) + 1;
+                    if ((mask & 2u) != 0 && targets.Contains(fid) && (mask==2u || !mp.LiveEnCKeyByFid.ContainsKey(fid)))
+                        mp.LiveEnCKeyByFid[fid] = CascHash.Slice(origRoot, p + 17 + 4 * n + 16 * i, 16);
+                }
+                p += 17 + body;
+            }
+
+            // Collect all CKeys we need to look up in Encoding
+            var wantedCKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var t in native.Db2Tables) {
+                byte[] eck;
+                if (mp.LiveEnCKeyByFid.TryGetValue(t.Fid, out eck)) {
+                    wantedCKeys.Add(CascHash.Hex(eck));
+                }
+            }
+            foreach (var u in native.UiScripts) {
+                byte[] uck;
+                if (liveUiCKeyByFid.TryGetValue(u.Fid, out uck)) wantedCKeys.Add(CascHash.Hex(uck));
+            }
+            foreach(int id in FontIds) {
+                byte[] key;
+                if (mp.LiveEnCKeyByFid.TryGetValue(id,out key)) wantedCKeys.Add(CascHash.Hex(key));
+            }
+            var encMap = CascStoreReader.ParseEncodingCKeys(origEnc, wantedCKeys);
+            MapFonts(baseStore,mp,encMap,encodeOutputs);
+
+            using (var md5 = MD5.Create()) {
+                // 1. Dynamically merge all 252 DB2 tables!
+                foreach (var t in native.Db2Tables) {
+                    byte[] liveEnCk;
+
+                    if (!mp.LiveEnCKeyByFid.TryGetValue(t.Fid, out liveEnCk)) {
+                        // Table removed in a future client patch -> skip cleanly!
+                        mp.PassthroughEnglishDb2Tables++;
+                        mp.Notes.Add(t.TableName + "(" + t.Fid + "): 客户端已移除该表，自动跳过");
+                        continue;
+                    }
+
+                    bool unchangedFrom70938 = CascHash.BytesEqual(liveEnCk, t.Base70938EnCKey);
+
+                    if (t.Mode == 2 && unchangedFrom70938 && t.DonorBlob != null) {
+                        if (t.Fid == 1045411) { mp.PassthroughEnglishDb2Tables++; continue; }
+                        // Encrypted or unrecognized donor tables stay on the local English record.
+                        {
+                            byte[] d = null;
+                            try { d = BlteCodec.Decode(t.DonorBlob, t.DonorZhEKey, t.DonorZhCKey); }
+                            catch (InvalidDataException) { }
+                            if (d == null || d.Length < 204 || Encoding.ASCII.GetString(d,0,4) != "WDC5" || 204L+40L*BitConverter.ToUInt32(d,200)>d.Length) {
+                                mp.PassthroughEnglishDb2Tables++;
+                                continue;
+                            }
+                            if(!encodeOutputs){mp.UnchangedDonorDb2Tables++;continue;}
+                            Buffer.BlockCopy(BitConverter.GetBytes(1u),0,d,168,4);
+                            VerifyTable(d,t.Fid);
+                            byte[] ck,ek;
+                            byte[] blte = BlteCodec.Encode(d,out ck,out ek);
+                            mp.ChangedDb2AndAssets[t.Fid] = new CascRecord { OldCKey=liveEnCk, CKey=ck, EKey=ek, Blob=blte, RawSize=d.Length };
+                        }
+                        mp.UnchangedDonorDb2Tables++;
+                        continue;
+                    }
+
+                    // Read live English DB2 blob from player's Octo archives
+                    List<byte[]> eks;
+                    IdxLocation loc = default(IdxLocation);
+                    byte[] chosenEk = null;
+                    if (encMap.TryGetValue(CascHash.Hex(liveEnCk), out eks)) {
+                        foreach (var cand in eks) {
+                            if (baseStore.TryGetLocation(CascHash.Slice(cand, 0, 9), out loc)) { chosenEk = cand; break; }
+                        }
+                    }
+                    if (chosenEk == null) {
+                        mp.PassthroughEnglishDb2Tables++;
+                        mp.Notes.Add(t.TableName + "(" + t.Fid + "): 本地分卷未下载该表，自动保留原引用");
+                        continue;
+                    }
+
+                    byte[] liveEnBlte = baseStore.ReadBlob(loc);
+                    byte[] liveEnRaw = null;
+                    try {
+                        liveEnRaw = BlteCodec.Decode(liveEnBlte, null, liveEnCk);
+                    } catch {
+                        // EZ-encrypted DB2 (such as a hotfixed PlayerCondition)
+                        liveEnRaw = null;
+                    }
+
+                    if(liveEnRaw!=null && liveEnRaw.Length>=204 && Encoding.ASCII.GetString(liveEnRaw,0,4)=="WDC5" &&
+                        BitConverter.ToUInt32(liveEnRaw,168)==16u)throw new InvalidDataException("原版英文分支已有中文标记表 "+t.Fid+"，请先校验。");
+                    var res = Wdc5Merger.ProcessTable(t, liveEnCk, liveEnRaw, md5);
+                    mp.AppliedDb2Fields += res.AppliedFields;
+                    mp.SkippedHotfixedDb2Fields += res.SkippedHotfixedFields;
+                    if (!string.IsNullOrEmpty(res.Note)) mp.Notes.Add(res.Note);
+
+                    if (res.Outcome == Db2MergeOutcome.PassthroughLiveEnglish) {
+                        mp.PassthroughEnglishDb2Tables++;
+                    } else {
+                        if (unchangedFrom70938) mp.ExactBaselineDb2Tables++;
+                        else mp.HotfixMergedDb2Tables++;
+
+                        if (encodeOutputs || unchangedFrom70938) {
+                            byte[] mCk = CascHash.Md5(res.RawBytes);
+                            if (t.Mode == 1 && unchangedFrom70938) {
+                                Need(CascHash.BytesEqual(mCk, t.TargetB2ZhCKey), "数据表基线重建一致性校验未通过: " + t.Fid);
+                            }
+                            if (encodeOutputs) {
+                                Buffer.BlockCopy(BitConverter.GetBytes(1u),0,res.RawBytes,168,4);
+                                VerifyTable(res.RawBytes,t.Fid);
+                                byte[] outCk, outEk;
+                                byte[] outBlte = BlteCodec.Encode(res.RawBytes, out outCk, out outEk);
+                                mp.ChangedDb2AndAssets[t.Fid] = new CascRecord {
+                                    OldCKey = liveEnCk, CKey = outCk, EKey = outEk, RawSize = res.RawBytes.Length, Blob = outBlte
+                                };
+                            }
+                        }
+                    }
+                }
+
+                // 2. Dynamically patch all 45 built-in UI Lua scripts!
+                foreach (var u in native.UiScripts) {
+                    byte[] liveUiCk;
+                    if (!liveUiCKeyByFid.TryGetValue(u.Fid, out liveUiCk)) {
+                        mp.SkippedUiScripts++;
+                        if (u.IsHost) mp.HostNeedsSupplementAddon = true;
+                        mp.Notes.Add("界面脚本(" + u.Fid + "): ROOT 中未找到该脚本，自动跳过");
+                        continue;
+                    }
+
+                    List<byte[]> eks;
+                    IdxLocation loc = default(IdxLocation);
+                    byte[] chosenEk = null;
+                    if (encMap.TryGetValue(CascHash.Hex(liveUiCk), out eks)) {
+                        foreach (var cand in eks) {
+                            if (baseStore.TryGetLocation(CascHash.Slice(cand, 0, 9), out loc)) { chosenEk = cand; break; }
+                        }
+                    }
+                    if (chosenEk == null) {
+                        mp.SkippedUiScripts++;
+                        if (u.IsHost) mp.HostNeedsSupplementAddon = true;
+                        mp.Notes.Add("界面脚本(" + u.Fid + "): 本地分卷未下载该脚本，自动跳过");
+                        continue;
+                    }
+
+                    byte[] liveUiRaw;
+                    try {
+                        liveUiRaw = BlteCodec.Decode(baseStore.ReadBlob(loc), null, liveUiCk);
+                    } catch {
+                        mp.SkippedUiScripts++;
+                        if (u.IsHost) mp.HostNeedsSupplementAddon = true;
+                        mp.Notes.Add("界面脚本(" + u.Fid + "): 解码失败，保留原脚本");
+                        continue;
+                    }
+
+                    bool uiUnchanged = CascHash.BytesEqual(liveUiCk, u.Base70938CKey);
+                    var lres = LuaPatcher.Apply(u, liveUiRaw);
+                    if (!string.IsNullOrEmpty(lres.Note)) mp.Notes.Add(lres.Note);
+
+                    if (lres.Outcome == LuaPatchOutcome.SkippedKeepOriginal) {
+                        mp.SkippedUiScripts++;
+                        if (u.IsHost) mp.HostNeedsSupplementAddon = true;
+                        continue;
+                    }
+
+                    if (lres.Outcome == LuaPatchOutcome.HostProviderOnly) {
+                        mp.HostNeedsSupplementAddon = true;
+                        mp.HotfixPatchedUiScripts++;
+                    } else if (uiUnchanged) {
+                        byte[] pCk = CascHash.Md5(lres.PatchedUtf8);
+                        Need(CascHash.BytesEqual(pCk, u.TargetB2CKey), "界面脚本基线重建一致性校验未通过: " + u.Fid);
+                        mp.ExactBaselineUiScripts++;
+                    } else {
+                        mp.HotfixPatchedUiScripts++;
+                    }
+
+                    if (encodeOutputs) {
+                        byte[] outCk, outEk;
+                        byte[] outBlte = BlteCodec.Encode(lres.PatchedUtf8, out outCk, out outEk);
+                        mp.SharedUi[u.Fid] = new CascRecord {
+                            OldCKey = liveUiCk, CKey = outCk, EKey = outEk,
+                            RawSize = lres.PatchedUtf8.Length, Blob = outBlte
+                        };
+                    }
+                }
+            }
+
+            if (mp.ExactBaselineDb2Tables + mp.HotfixMergedDb2Tables + mp.UnchangedDonorDb2Tables + mp.ExactBaselineUiScripts + mp.HotfixPatchedUiScripts == 0) {
+                mp.IncompatReason="未找到可合入的本地数据表或界面脚本";
+                return mp;
+            }
+            mp.ContainerSupported = true;
+            return mp;
+        } catch (Exception ex) {
+            mp.ContainerSupported = false;
+            mp.IncompatReason = ex.Message;
+            return mp;
+        }
+    }
+
+    static byte[] PatchShmem(byte[] data, uint[] oldGens, uint[] newGens) {
+        Need(data.Length >= 336 && BitConverter.ToUInt32(data, 0) == 5, "本地 shmem 缓存结构版本不受支持。");
+        byte[] copy = (byte[])data.Clone();
+        for (int i = 0; i < 16; i++) {
+            int off = 272 + i * 4;
+            uint cur = BitConverter.ToUInt32(copy, off);
+            Need(cur == oldGens[i], "安装期间游戏索引代数发生变化，已中止。");
+            Buffer.BlockCopy(BitConverter.GetBytes(newGens[i]), 0, copy, off, 4);
+        }
+        return copy;
+    }
+
+    static byte[] BuildUpdatedBuildConfig(CascStoreReader baseStore, Dictionary<string, CascRecord> manifests, out string newBuildKey) {
+        string text = Encoding.ASCII.GetString(baseStore.BuildConfigBytes);
+        foreach (var kv in manifests) {
+            string name = kv.Key;
+            var rec = kv.Value;
+            string oldVal;
+            if (baseStore.BuildConfig.TryGetValue(name, out oldVal)) {
+                string oldLine = name + " = " + oldVal + "\n";
+                string newLine = name + " = " + CascHash.Hex(rec.CKey) + " " + CascHash.Hex(rec.EKey) + "\n";
+                Need(text.IndexOf(oldLine, StringComparison.Ordinal) >= 0, "构建配置未找到字段 " + name);
+                text = text.Replace(oldLine, newLine);
+            }
+            string szName = name + "-size";
+            if (baseStore.BuildConfig.TryGetValue(szName, out oldVal)) {
+                string oldLine = szName + " = " + oldVal + "\n";
+                string newLine = szName + " = " + rec.RawSize + " " + rec.BlobSize + "\n";
+                Need(text.IndexOf(oldLine, StringComparison.Ordinal) >= 0, "构建配置未找到字段 " + szName);
+                text = text.Replace(oldLine, newLine);
+            }
+        }
+        byte[] outBytes = Encoding.ASCII.GetBytes(text);
+        newBuildKey = CascHash.Hex(CascHash.Md5(outBytes));
+        return outBytes;
+    }
+
+    static byte[] BuildUpdatedBuildInfo(CascStoreReader baseStore, string newBuildKey) {
+        bool crlf = baseStore.BuildInfoText.Contains("\r\n");
+        string sep = crlf ? "\r\n" : "\n";
+        string[] lines = baseStore.BuildInfoText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+        var cols = lines[0].Split('|').Select(s => s.Split('!')[0]).ToList();
+        int iBuild = cols.IndexOf("Build Key");
+        var f = lines[baseStore.ActiveLineIndex].Split('|');
+        f[iBuild] = newBuildKey;
+        lines[baseStore.ActiveLineIndex] = string.Join("|", f);
+        return Encoding.UTF8.GetBytes(string.Join(sep, lines));
+    }
+
+    static byte[] MakeCmdLink(string op) {
+        return Encoding.ASCII.GetBytes("@echo off\r\nsetlocal DisableDelayedExpansion\r\nstart \"\" \"%~dp0" + Manager + "\" --" + op + "\r\n");
+    }
+
+    void WriteEntrypoints(byte[] stub, bool apply) {
+        var all = new Dictionary<string, byte[]> {
+            { Manager, stub },
+            { Links[0], MakeCmdLink("restore") }
+        };
+        foreach (var kv in all) {
+            if (apply) {
+                if (File.Exists(P(kv.Key))) {
+                    if (CascHash.Sha256File(P(kv.Key)) != CascHash.Sha256Hex(kv.Value))
+                        Atomic(kv.Key, kv.Value, true);
+                } else {
+                    Atomic(kv.Key, kv.Value, false);
+                }
+            } else {
+                Need(!Directory.Exists(P(kv.Key)), "存在同名冲突目录: " + kv.Key);
+            }
+        }
+    }
+
+    static string FormatMergeSummary(CascStoreReader baseStore, DynamicMergePlan mp) {
+        int db2Ready = mp.ExactBaselineDb2Tables + mp.HotfixMergedDb2Tables + mp.UnchangedDonorDb2Tables;
+        int uiReady = mp.ExactBaselineUiScripts + mp.HotfixPatchedUiScripts;
+        string hotfixTag = (mp.HotfixMergedDb2Tables > 0 || mp.HotfixPatchedUiScripts > 0 || mp.SkippedHotfixedDb2Fields > 0 || mp.SkippedUiScripts > 0)
+            ? ("（已自适应热更表 " + mp.HotfixMergedDb2Tables + " 张" +
+               (mp.HotfixPatchedUiScripts > 0 ? "、热更脚本 " + mp.HotfixPatchedUiScripts + " 份" : "") +
+               (mp.SkippedHotfixedDb2Fields > 0 ? "，保留热更改动词条 " + mp.SkippedHotfixedDb2Fields + " 条" : "") +
+               (mp.PassthroughEnglishDb2Tables > 0 ? "，保留原表 " + mp.PassthroughEnglishDb2Tables + " 张" : "") +
+               (mp.SkippedUiScripts > 0 ? "，跳过重写脚本 " + mp.SkippedUiScripts + " 份" : "") + "）")
+            : "（保留原表 " + mp.PassthroughEnglishDb2Tables + " 张）";
+        return "Octo " + baseStore.Version + " (分卷 000.." + baseStore.MaxArchiveNumber.ToString("D3") + ")：" +
+            "原生合入数据表 " + db2Ready + "/252 张、界面脚本 " + uiReady + "/45 份，中文字体映射 " + mp.Fonts + "/4 " + hotfixTag;
+    }
+
+    void InspectOnly() {
+        RootCheck();
+        bool superseded = IsSupersededByLauncherUpdate();
+        if(superseded) PrepareUpgrade();
+        if (Installed && !superseded) {
+            VerifyLive();
+            Result = "原生简体中文已安装，核心文件与索引回读校验通过。\r\n请在 Octo 启动器点击 Play。";
+            return;
+        }
+        using (var fs = File.OpenRead(source)) {
+            ReadStubAndVerifyPayload(fs);
+            byte[] compatNames; NativePayloadData native;
+            progress(6, "正在解析安装包中文词库与热更规则…");
+            ReadPayloadSections(fs, true, out compatNames, out native);
+
+            using (var baseStore = new CascStoreReader(Root, false)) {
+                if(superseded) {PrepareUpgrade();VerifySnapshot(baseStore,upgrade);}
+                CheckBaseIndexes(baseStore);
+                progress(10, "正在预演本机 252 张数据表与 45 份界面脚本动态合入…");
+                var mp = BuildDynamicMergePlan(baseStore, native, false);
+                var donorSum = ProbeDonor(native, progress);
+                int totalOpt = native.DonorAssets.Count;
+                int zhHits = donorSum.ExactMatches + donorSum.CrossVersionFidMatches;
+
+                string octoLine = mp.ContainerSupported
+                    ? FormatMergeSummary(baseStore, mp)
+                    : ("Octo " + baseStore.Version + "：底层容器不兼容 - " + mp.IncompatReason);
+                string donorLine = "战网资源 (" + donorSum.DonorVersion + ")：" +
+                    (donorSum.HasDonor
+                        ? ("匹配中文贴图 " + zhHits + " / " + totalOpt +
+                           (donorSum.CrossVersionFidMatches > 0 ? "（含跨版本提取 " + donorSum.CrossVersionFidMatches + " 项）" : "") +
+                           "，实际挂载数在安装后显示")
+                        : "未选战网目录（将使用内置中文数据表与界面词库，贴图保留英文原图）");
+
+                if (superseded) {
+                    Result = "检测到官方启动器已热更游戏，可直接基于最新客户端重新合入【原生简体中文】。\r\n" + octoLine + "\r\n" + donorLine;
+                } else if (Partial) {
+                    CheckAddonIntact();
+                    Result = "当前已安装兼容提示插件，可直接升级为【原生简体中文】。\r\n" + octoLine + "\r\n" + donorLine;
+                } else {
+                    Result = (mp.ContainerSupported
+                        ? "检查通过：可安装【原生简体中文】（热更自适应，未匹配内容保留英文）。"
+                        : "检查完成：底层容器版本变化，将安装兼容中文提示插件。") +
+                        "\r\n" + octoLine + "\r\n" + donorLine;
+                }
+            }
+        }
+    }
+
+    void AutoInstall() {
+        RootCheck();
+        bool updating=IsSupersededByLauncherUpdate();
+        if (!updating && Installed) {
+            VerifyLive();
+            Result = "原生简体中文已安装，校验通过。";
+            return;
+        }
+
+        using (var fs = File.OpenRead(source)) {
+            byte[] stub = ReadStubAndVerifyPayload(fs);
+            byte[] compatNames; NativePayloadData native;
+            progress(5, "正在加载安装包核心中文词库…");
+            ReadPayloadSections(fs, true, out compatNames, out native);
+
+            if(updating) PrepareUpgrade();
+            CascStoreReader probe;
+            try { probe = new CascStoreReader(Root,false); }
+            catch (InvalidDataException ex) { if(updating) throw; InstallAddonFallback(compatNames,ex.Message); return; }
+            using (var probeBase = probe) {
+                CheckBaseIndexes(probeBase);
+                var checkPlan = BuildDynamicMergePlan(probeBase, native, false);
+                if (!checkPlan.ContainerSupported) {
+                    Need(!updating,"当前版本不适合原生安装，已保留旧事务。"+checkPlan.IncompatReason);
+                    InstallAddonFallback(compatNames, checkPlan.IncompatReason);
+                    return;
+                }
+            }
+
+            if (Partial) CheckAddonIntact();
+
+            bool priorAddon=Partial;
+            try { InstallNativeDynamic(stub, compatNames, native); }
+            catch { if (priorAddon && !Partial && !Installed) EnsureSupplementAddon(compatNames); throw; }
+        }
+    }
+
+    void InstallNativeDynamic(byte[] stub, byte[] compatNames, NativePayloadData native) {
+        Idle();
+        long free = new DriveInfo(Path.GetPathRoot(Root)).AvailableFreeSpace;
+#if TEST
+        if (Test.LowSpace) free = 0;
+#endif
+        long minFree = string.IsNullOrWhiteSpace(Donor) ? (384L * 1024 * 1024) : (1536L * 1024 * 1024);
+        Need(free > minFree, "游戏盘剩余空间不足，请至少预留 " + (minFree / (1024 * 1024)) + " MB 空间。");
+
+        bool priorAddonPresent=Partial;
+        WriteEntrypoints(stub, false);
+        var donorSum = ProbeDonor(native, progress);
+
+        transaction = Guid.NewGuid().ToString("N");
+        var planLines = new List<string>();
+        uint[] oldGens, newGens;
+        string origBuildHash;
+        string origShmemSig = "absent";
+        var newFilesHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        DynamicMergePlan mp;
+        string summaryLine;
+        int mappedTextures=0;
+        var includedExact=new HashSet<int>();
+
+        using (var baseStore = new CascStoreReader(Root, false)) {
+            if(upgrade!=null) VerifySnapshot(baseStore,upgrade);
+            CheckBaseIndexes(baseStore);
+            oldGens = (uint[])baseStore.ActiveIdxGenerations.Clone();
+            origBuildHash = CascHash.Sha256File(P(Build));
+
+            progress(34, "正在备份本机当前构建配置与索引…");
+            Atomic(BackupDir + Build, File.ReadAllBytes(P(Build)), false);
+            Need(CascHash.Sha256File(P(BackupDir + Build)) == origBuildHash, "备份 .build.info 校验失败。");
+            planLines.Add("ORIG|" + Build + "|" + origBuildHash);
+
+            for (int b = 0; b < 16; b++) {
+                string rel = baseStore.ActiveIdxRelPaths[b];
+                byte[] idxBytes = baseStore.ActiveIdxBytes[b];
+                string h = CascHash.Sha256Hex(idxBytes);
+                Atomic(BackupDir + rel, idxBytes, false);
+                Need(CascHash.Sha256File(P(BackupDir + rel)) == h, "备份索引校验失败: " + rel);
+                planLines.Add("ORIG|" + rel + "|" + h);
+            }
+
+            if (File.Exists(P(Mem))) {
+                byte[] sm = File.ReadAllBytes(P(Mem));
+                origShmemSig = CascHash.Sha256Hex(sm);
+                Atomic(BackupDir + Mem, sm, false);
+                Need(CascHash.Sha256File(P(BackupDir + Mem)) == origShmemSig, "备份 shmem 校验失败。");
+            }
+            planLines.Add("CACHE|" + origShmemSig);
+            planLines.Add("BASEKEY|"+baseStore.BuildKey);
+            if(priorAddonPresent) planLines.Add("PRIORADDON|1");
+            for (int b = 0; b < 16; b++) planLines.Add("OLDGEN|" + b + "|" + oldGens[b]);
+
+            Atomic(PlanRel, Encoding.UTF8.GetBytes(string.Join("\n", planLines) + "\n"), false);
+            SaveState("extracting");
+
+            try {
+                string stageFull = P(StageDir);
+                Need(!Directory.Exists(stageFull), "暂存目录冲突。");
+                Directory.CreateDirectory(stageFull);
+
+                // 1. Dynamically merge all 252 DB2 tables & 45 UI scripts directly from player's live Octo client!
+                progress(40, "正在按行 ID 动态合入 252 张数据表与 45 份界面脚本…");
+                mp = BuildDynamicMergePlan(baseStore, native, true);
+                Need(mp.ContainerSupported, "客户端容器检查未通过: " + mp.IncompatReason);
+                summaryLine = FormatMergeSummary(baseStore, mp);
+
+                var changedDb2AndAssets = mp.ChangedDb2AndAssets;
+                var sharedUi = mp.SharedUi;
+
+                var reserved=new HashSet<int>(native.Db2Tables.Select(t=>t.Fid));
+                reserved.UnionWith(native.UiScripts.Select(u=>u.Fid));
+                reserved.UnionWith(FontIds);
+                // Only validated BLP2 content can enter the texture branch.
+                var known=KnownTextures(native);
+                if(!TextOnly) foreach (var emb in native.EmbeddedAssets) {
+                    int actual;
+                    if(!AcceptTexture(emb.Blte,emb.EKey,emb.ZhCKey,out actual)) continue;
+                    foreach (int id in emb.Fids) {
+                        if(reserved.Contains(id)) continue;
+                        byte[] old;
+                        if (mp.LiveEnCKeyByFid.TryGetValue(id,out old) && OriginalMatches(known,id,old) && !changedDb2AndAssets.ContainsKey(id))
+                            changedDb2AndAssets[id] = new CascRecord { OldCKey=old, CKey=emb.ZhCKey, EKey=emb.EKey, RawSize=actual, Blob=emb.Blte };
+                    }
+                }
+                foreach (var kv in donorSum.CrossVersionRecordsByFid) {
+                    byte[] old;
+                    if (!mp.LiveEnCKeyByFid.TryGetValue(kv.Key,out old) || changedDb2AndAssets.ContainsKey(kv.Key)) continue;
+                    if(reserved.Contains(kv.Key) || !OriginalMatches(known,kv.Key,old) || !CascHash.BytesEqual(old,kv.Value.OldCKey)) continue;
+                    mappedTextures++;
+                    kv.Value.OldCKey=old;
+                    changedDb2AndAssets[kv.Key]=kv.Value;
+                }
+                foreach (int i in donorSum.ExactLocsByAssetIdx.Keys) {
+                    var asset=native.DonorAssets[i];
+                    foreach (var fb in asset.Fids) {
+                        byte[] old;
+                        if (!mp.LiveEnCKeyByFid.TryGetValue(fb.Fid,out old) || changedDb2AndAssets.ContainsKey(fb.Fid) ||
+                            reserved.Contains(fb.Fid) || !OriginalMatches(known,fb.Fid,old) || !CanBindTexture(fb,old)) continue;
+                        includedExact.Add(i);
+                        mappedTextures++;
+                        changedDb2AndAssets[fb.Fid]=new CascRecord { OldCKey=old, CKey=asset.OrigZhCKey,
+                            EKey=asset.PreferredEKey, RawSize=asset.ZhRawSize, cachedBlobSize=asset.BlteSize, SpecIndex=asset.ZhSpecIdx };
+                    }
+                }
+                ListResources(planLines,mp,native);
+                WriteDifferenceReport(baseStore,mp,native);
+                var missingFallbacks = new Dictionary<int,FallbackSpec>();
+
+                // 2. Build ROOT, vfs-9, vfs-root, and Encoding in memory!
+                progress(52, "正在构建 enUS 中文资源索引 与 TVFS 虚拟文件系统…");
+                Dictionary<int, byte[]> customEnRefs;
+                byte[] newRootRaw = RootBuilder.Build(mp.OrigRoot, changedDb2AndAssets, sharedUi, missingFallbacks, out customEnRefs);
+                mp.OrigRoot = null;
+                byte[] rootCk, rootEk;
+                byte[] newRootBlob = BlteCodec.Encode(newRootRaw, out rootCk, out rootEk);
+                var rootRec = new CascRecord {
+                    OldCKey = CascHash.FromHex(baseStore.BuildConfig["root"].Split(' ')[0]),
+                    CKey = rootCk, EKey = rootEk, RawSize = newRootRaw.Length, Blob = newRootBlob
+                };
+
+                byte[] newVfs9Raw = TvfsBuilder.BuildLangTvfs(
+                    baseStore, mp.OrigEncoding, mp.OrigVfsRoot, mp.OrigVfs9, customEnRefs,
+                    changedDb2AndAssets, sharedUi, missingFallbacks, native.Specs);
+                CheckOriginalPaths(mp.OrigVfs9,newVfs9Raw);
+                mp.OrigVfs9 = null;
+                byte[] vfs9Ck, vfs9Ek;
+                byte[] newVfs9Blob = BlteCodec.Encode(newVfs9Raw, out vfs9Ck, out vfs9Ek);
+                var vfs9Rec = new CascRecord {
+                    OldCKey = mp.EnglishKey,
+                    CKey = vfs9Ck, EKey = vfs9Ek, RawSize = newVfs9Raw.Length, Blob = newVfs9Blob
+                };
+
+                byte[] newVfsRootRaw = TvfsBuilder.UpdateTopTvfs(mp.OrigVfsRoot, rootRec, vfs9Rec);
+                mp.OrigVfsRoot = null;
+                byte[] vfsRootCk, vfsRootEk;
+                byte[] newVfsRootBlob = BlteCodec.Encode(newVfsRootRaw, out vfsRootCk, out vfsRootEk);
+                var vfsRootRec = new CascRecord {
+                    OldCKey = CascHash.FromHex(baseStore.BuildConfig["vfs-root"].Split(' ')[0]),
+                    CKey = vfsRootCk, EKey = vfsRootEk, RawSize = newVfsRootRaw.Length, Blob = newVfsRootBlob
+                };
+
+                progress(60, "正在扩展本机 Encoding 编码索引分页…");
+                var encodingAdditions = new List<CascRecord>();
+                encodingAdditions.AddRange(changedDb2AndAssets.Values.Where(r=>!r.ExistingFont));
+                encodingAdditions.AddRange(sharedUi.Values);
+                encodingAdditions.Add(rootRec);
+                encodingAdditions.Add(vfs9Rec);
+                encodingAdditions.Add(vfsRootRec);
+
+                byte[] newEncRaw = EncodingBuilder.Extend(mp.OrigEncoding, encodingAdditions);
+                mp.OrigEncoding = null;
+                byte[] encCk, encEk;
+                byte[] newEncBlob = BlteCodec.Encode(newEncRaw, out encCk, out encEk);
+                newEncRaw = null;
+                var encRec = new CascRecord {
+                    OldCKey = CascHash.FromHex(baseStore.BuildConfig["encoding"].Split(' ')[0]),
+                    CKey = encCk, EKey = encEk, RawSize = EstimateBlteRawSize(newEncBlob), Blob = newEncBlob
+                };
+
+                // 3. Write new overlay data volumes starting after player's MaxArchiveNumber!
+                progress(66, "正在写入原生中文数据分卷…");
+                List<string> createdVolumes;
+                List<string> createdIndices;
+                using (var writer = new OverlayArchiveWriter(stageFull, baseStore.MaxArchiveNumber)) {
+                    // Embedded textures already travel through encodingAdditions.
+
+                    if (includedExact.Count > 0) {
+                        using (var streamDonor = new CascStoreReader(Path.GetFullPath(Donor).TrimEnd('\\'), true)) {
+                            var orderedDonor = donorSum.ExactLocsByAssetIdx.Where(kv=>includedExact.Contains(kv.Key))
+                                .OrderBy(kv => kv.Value.Volume)
+                                .ThenBy(kv => kv.Value.Offset)
+                                .ToList();
+                            int writtenDonor = 0;
+                            foreach (var kv in orderedDonor) {
+                                var da = native.DonorAssets[kv.Key];
+                                byte[] dBlob = streamDonor.ReadBlob(kv.Value, da.BlteSize);
+                                Need(CascHash.BytesEqual(CascHash.Sha256Bytes(dBlob, 0, dBlob.Length), da.BlteSha256), "写入期间战网资源发生变化，请关闭战网更新后重试。");
+                                writer.Add(da.PreferredEKey, dBlob);
+                                writtenDonor++;
+                                if (writtenDonor % 1500 == 0)
+                                    progress(66 + (writtenDonor * 12 / Math.Max(1, orderedDonor.Count)), "正在流式写入中文贴图分卷 (" + writtenDonor + "/" + orderedDonor.Count + ")…");
+                            }
+                        }
+                    }
+
+                    foreach (var rec in encodingAdditions) { if (rec.Blob == null) continue; writer.Add(rec.EKey, rec.Blob); rec.Blob = null; }
+                    writer.Add(encRec.EKey, encRec.Blob);
+                    encRec.Blob = null;
+                    writer.Finish();
+                    createdVolumes = new List<string>(writer.CreatedVolumeRelPaths);
+                    progress(80, "正在生成本机新一代 .idx 索引与构建配置…");
+                    createdIndices = OverlayArchiveWriter.BuildIndices(writer.Entries, baseStore, stageFull, out newGens);
+                }
+
+                var manifestsMap = new Dictionary<string, CascRecord> {
+                    { "root", rootRec },
+
+                    { "vfs-root", vfsRootRec },
+                    { "encoding", encRec }
+                };
+                foreach (var cfg in baseStore.BuildConfig) {
+                    if (Regex.IsMatch(cfg.Key, @"^vfs-[0-9]+$") && cfg.Value.StartsWith(CascHash.Hex(mp.EnglishKey)+" ",StringComparison.OrdinalIgnoreCase))
+                        manifestsMap[cfg.Key] = vfs9Rec;
+                }
+                string newBuildKey;
+                byte[] newCfgBytes = BuildUpdatedBuildConfig(baseStore, manifestsMap, out newBuildKey);
+                string newCfgRel = "Data/config/" + newBuildKey.Substring(0, 2) + "/" + newBuildKey.Substring(2, 2) + "/" + newBuildKey;
+                bool reuseCfg = File.Exists(P(newCfgRel));
+                if (reuseCfg) {
+                    Need(CascHash.BytesEqual(File.ReadAllBytes(P(newCfgRel)),newCfgBytes),
+                         "目标构建配置文件内容冲突，已保留现有文件。");
+                } else {
+                    string cfgStageFull = Path.Combine(stageFull, newCfgRel.Replace('/', '\\'));
+                    Directory.CreateDirectory(Path.GetDirectoryName(cfgStageFull));
+                    File.WriteAllBytes(cfgStageFull, newCfgBytes);
+                }
+
+                byte[] newBuildInfoBytes = BuildUpdatedBuildInfo(baseStore, newBuildKey);
+                File.WriteAllBytes(Path.Combine(stageFull, Build), newBuildInfoBytes);
+
+                var managedRelPaths = new List<string>();
+                managedRelPaths.AddRange(createdVolumes);
+                managedRelPaths.AddRange(createdIndices);
+                if (!reuseCfg) managedRelPaths.Add(newCfgRel);
+                managedRelPaths.Add(Build);
+
+                planLines.Add("PATCHKEY|"+newBuildKey);
+                foreach (string rel in managedRelPaths) {
+                    if (rel != Build) Need(!File.Exists(P(rel)) && !Directory.Exists(P(rel)), "目标文件冲突，已停止: " + rel);
+                    string h = CascHash.Sha256File(Path.Combine(stageFull, rel.Replace('/', '\\')));
+                    newFilesHashes[rel] = h;
+                    planLines.Add("NEW|" + rel + "|" + h);
+                }
+                for (int b = 0; b < 16; b++) planLines.Add("NEWGEN|" + b + "|" + newGens[b]);
+
+                Atomic(PlanRel, Encoding.UTF8.GetBytes(string.Join("\n", planLines) + "\n"), true);
+                if(reuseCfg) Atomic(StageDir+newCfgRel,newCfgBytes,false);
+                progress(83,"正在逐项验证暂存表、脚本、字体和贴图…");
+                VerifyInstalledCascReadback(stageFull);
+                if(reuseCfg) File.Delete(P(StageDir+newCfgRel));
+            } catch {
+                baseStore.Dispose();
+                try { Restore(); }
+                catch (Exception recErr) { throw new InvalidOperationException("安装中断。请关闭游戏后重新运行并点击还原英文。\n" + recErr.Message); }
+                throw;
+            }
+        }
+
+        // 4. Commit staged files into live directory under transaction journal!
+        try {
+            progress(86, "正在复核原版状态并切换至原生简体中文构建…");
+            Idle();
+            Need(CascHash.Sha256File(P(Build)) == origBuildHash, "安装期间 .build.info 被外部修改，已中止。");
+            if (origShmemSig != "absent") Need(File.Exists(P(Mem)) && CascHash.Sha256File(P(Mem)) == origShmemSig, "安装期间 shmem 缓存被修改，已中止。");
+            else Need(!File.Exists(P(Mem)), "安装期间新增了 shmem 缓存，请退出游戏重试。");
+
+            CheckNoDownloads();
+            ValidateBeforeSwitch(LoadPlan(),origBuildHash,origShmemSig);
+            WriteEntrypoints(stub, true);
+            SaveState("installing");
+
+            foreach (var kv in newFilesHashes) {
+                if (kv.Key == Build) continue;
+                string dst = P(kv.Key);
+                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                File.Move(P(StageDir + kv.Key), dst);
+            }
+            Idle();
+            CheckNoDownloads();
+            ValidateBeforeSwitch(LoadPlan(),origBuildHash,origShmemSig);
+            if (origShmemSig != "absent") {
+                Atomic(Mem, PatchShmem(File.ReadAllBytes(P(BackupDir + Mem)), oldGens, newGens), true);
+            }
+            Need(CascHash.Sha256File(P(Build)) == origBuildHash, "切换前 .build.info 发生变化。");
+            Atomic(Build, File.ReadAllBytes(P(StageDir + Build)), true);
+
+            progress(93, "正在从游戏目录独立回读验证新索引与中文资源…");
+            foreach (var kv in newFilesHashes) {
+                Need(File.Exists(P(kv.Key)) && CascHash.Sha256File(P(kv.Key)) == kv.Value, "部署后文件校验不匹配: " + kv.Key);
+            }
+            VerifyInstalledCascReadback();
+
+            // If HOST (5613055) tooltip hook lines were rewritten in a major UI patch, add the lightweight tooltip supplement addon on top of Native CASC!
+            if (mp.HostNeedsSupplementAddon) {
+                EnsureSupplementAddon(compatNames);
+            }
+
+            ClearStage(newFilesHashes.Keys);
+            SaveState("installed");
+            string post=FinishUpgrade();
+            try { Atomic(Store+"/last.txt",Encoding.ASCII.GetBytes(transaction),true); }
+            catch {post+=" 无法更新上次对照记录。";}
+            if (!mp.HostNeedsSupplementAddon && Partial) {
+                try {RemoveAddon();}catch {post+=" 已保留现有提示插件。";}
+            }
+
+            Result = "中文资源已安装，请关闭工具，从 Octo 启动器点击 Play。\r\n" +
+                "• " + summaryLine + "\r\n" +
+                "• 美术贴图：" + (donorSum.HasDonor
+                    ? ("战网贴图挂载 " + mappedTextures + " 个文件 ID，未匹配资源沿用原版")
+                    : "未选战网目录，地图与载入贴图保留英文原图")+"\r\n差异报告："+P(BackupDir+"changes.txt")+post;
+        } catch (Exception err) {
+            try { Restore(); }
+            catch (Exception recErr) {
+                throw new InvalidOperationException("安装未完成。请关闭游戏后重新打开本工具选择还原英文。\n" + err.Message + "\n" + recErr.Message);
+            }
+            throw new InvalidOperationException("安装未完成，已自动撤回全部更改。\n" + err.Message);
+        }
+    }
+
+    sealed class TransactionPlan {
+        public readonly Dictionary<string, string> OrigFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, string> NewFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public string BaseKey, PatchKey;
+        public bool PriorAddon;
+        public readonly List<string> Checks=new List<string>();
+        public string CacheSig = "absent";
+        public readonly uint[] NewGens = new uint[16];
+    }
+
+    TransactionPlan LoadPlan() {
+        Need(File.Exists(P(PlanRel)), "缺少安装事务清单 plan.txt，已停止操作以保护现场。");
+        var plan = new TransactionPlan();
+        foreach (string line in File.ReadAllLines(P(PlanRel), Encoding.UTF8)) {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            string[] f = line.Split('|');
+            if (f[0] == "ORIG" && f.Length == 3) plan.OrigFiles[f[1]] = f[2];
+            else if (f[0] == "NEW" && f.Length == 3) plan.NewFiles[f[1]] = f[2];
+            else if (f[0] == "BASEKEY" && f.Length==2) plan.BaseKey=f[1];
+            else if(f[0]=="PATCHKEY" && f.Length==2) plan.PatchKey=f[1];
+            else if(f[0]=="PRIORADDON") plan.PriorAddon=true;
+            else if(f[0]=="RESOURCE") plan.Checks.Add(line);
+            else if (f[0] == "CACHE" && f.Length == 2) plan.CacheSig = f[1];
+            else if (f[0] == "NEWGEN" && f.Length == 3) plan.NewGens[int.Parse(f[1])] = uint.Parse(f[2]);
+        }
+        Need(plan.OrigFiles.ContainsKey(Build) && plan.OrigFiles.Count == 17, "安装备份记录不完整。");
+        foreach(var item in plan.OrigFiles.Concat(plan.NewFiles)){
+            Need((item.Key==Build || IsIndex(item.Key) || IsVolume(item.Key) ||
+                Regex.IsMatch(item.Key,@"^Data/config/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{32}\z")) &&
+                Regex.IsMatch(item.Value,@"^[0-9a-f]{64}\z"),"事务路径或摘要异常，已停止。");
+        }
+        Need(!plan.NewFiles.Keys.Any(k=>k!=Build && plan.OrigFiles.ContainsKey(k)),"还原路径冲突。");
+        return plan;
+    }
+
+    string ReadState() {
+        string[] info = File.ReadAllLines(P(Journal));
+        Need(info.Length == 2 && Regex.IsMatch(info[0], "^[a-f0-9]{32}$") &&
+             new[] { "extracting", "installing", "installed", "restoring" }.Contains(info[1]),
+             "安装状态记录损坏，已停止。");
+        transaction = info[0];
+        return info[1];
+    }
+
+    void SaveState(string phase) {
+        string dest=(upgrade!=null || HasPending)?Pending:State;
+        Atomic(dest, Encoding.ASCII.GetBytes(transaction + "\n" + phase + "\n"), phase != "extracting");
+        if(phase=="installed" && dest==Pending) {
+            Need(upgrade!=null && CascHash.Sha256File(P(State))==upgrade.Marker,"旧安装记录已改变。");
+            File.Replace(P(Pending),P(State),P(BackupDir+"previous.txt"));
+        }
+    }
+
+    void EndTransaction() {
+        File.Move(P(Journal), P(BackupDir + "finished-" + Guid.NewGuid().ToString("N") + ".txt"));
+    }
+
+    void ClearStage(IEnumerable<string> knownRels) {
+        string stageRoot = P(StageDir);
+        if (!Directory.Exists(stageRoot)) return;
+        if (knownRels != null) {
+            foreach (string rel in knownRels) {
+                string fp = P(StageDir + rel);
+                if (File.Exists(fp)) File.Delete(fp);
+            }
+        }
+        foreach (string f in Directory.GetFiles(stageRoot, "*", SearchOption.AllDirectories)) {
+            CheckTree(f);
+            string rel=f.Substring(stageRoot.TrimEnd('\\').Length+1).Replace('\\','/');
+            if(rel==Build || IsVolume(rel) || IsIndex(rel) ||
+               Regex.IsMatch(rel,@"^Data/config/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{32}\z")) File.Delete(f);
+        }
+        foreach (string d in Directory.GetDirectories(stageRoot, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length)) {
+            CheckTree(d);
+            if (Directory.Exists(d) && !Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d, false);
+        }
+        if (Directory.Exists(stageRoot) && !Directory.EnumerateFileSystemEntries(stageRoot).Any())
+            Directory.Delete(stageRoot, false);
+    }
+
+    void VerifyBackupFiles(TransactionPlan plan) {
+        foreach (var kv in plan.OrigFiles) {
+            string bp = P(BackupDir + kv.Key);
+            Need(File.Exists(bp) && CascHash.Sha256File(bp) == kv.Value, "备份文件损坏或缺失: " + kv.Key);
+        }
+        if (plan.CacheSig != "absent") {
+            string cp = P(BackupDir + Mem);
+            Need(File.Exists(cp) && CascHash.Sha256File(cp) == plan.CacheSig, "备份 shmem 缓存校验不匹配。");
+        }
+    }
+
+    void VerifyInstalledCascReadback(string staged=null) {
+#if TEST
+        if (Test.SyntheticRecoveryMode) return;
+#endif
+        var plan=LoadPlan();
+        using (var live = new CascStoreReader(staged??Root,false,staged==null?null:Root)) {
+            if(plan.PatchKey!=null) {
+                Need(live.BuildKey==plan.PatchKey,"中文构建指针不一致。");
+                for(int b=0;b<16;b++)Need(live.ActiveIdxGenerations[b]==plan.NewGens[b],"活动索引已变化，请检查官方更新。");
+            }
+            Need(live.Tags.IndexOf("enUS text", StringComparison.OrdinalIgnoreCase) >= 0, "回读 .build.info 缺少 enUS 标签。");
+            byte[] root = live.ReadManifest("root");
+            byte[] vfsRoot = live.ReadManifest("vfs-root");
+            byte[] branchKey; byte[] vfs9 = TvfsBuilder.EnglishBranch(live, vfsRoot, out branchKey);
+            Need(root.Length > 24 && vfsRoot.Length > 46 && vfs9.Length > 46, "回读核心清单长度异常。");
+            int topLinks = 0;
+            TvfsBuilder.WalkTvfsAny(vfsRoot, (path, p, ix, _eo, _el) => {
+                if (path == ".root" || path == "0000000200000000") {
+                    Need(live.HasPrefix(CascHash.Slice(vfsRoot, ix, 9)), "顶层虚拟清单索引不可达: " + path);
+                    topLinks++;
+                }
+            });
+            Need(topLinks == 2, "顶层虚拟文件系统入口不完整。");
+            int checkedPaths = 0;
+            TvfsBuilder.WalkTvfsAny(vfs9, (path, p, ix, _eo, _el) => { checkedPaths++; });
+            Need(checkedPaths > 0, "回读语言虚拟路径数量异常: " + checkedPaths);
+            if(plan.PatchKey!=null)VerifyBindings(live,root,vfs9,plan.Checks);
+        }
+    }
+
+    public void VerifyLive() {
+        Need(Installed && ReadState() == "installed", "当前尚未完成原生安装，请先安装或执行还原。");
+        var plan = LoadPlan();
+        VerifyBackupFiles(plan);
+        progress(35, "正在核对已安装的原生中文分卷与索引…");
+        foreach (var kv in plan.NewFiles) {
+            Need(File.Exists(P(kv.Key)) && CascHash.Sha256File(P(kv.Key)) == kv.Value,
+                "已安装的中文资源文件发生变化（可能启动器执行了更新），请直接点击重装中文或还原英文。\n" + kv.Key);
+        }
+        VerifyInstalledCascReadback();
+
+    }
+
+    void Restore() {
+        progress(8, "正在核对安装事务记录与原始备份…");
+        if (!Installed) {
+            Need(File.Exists(P(Build)), "未找到 .build.info。");
+            return;
+        }
+        string phase = ReadState();
+        var plan = LoadPlan();
+        VerifyBackupFiles(plan);
+
+        if (phase == "extracting") {
+            ClearStage(plan.NewFiles.Keys);
+            EndTransaction();
+            Result = "已清理未完成的暂存文件，原版文件未受影响。";
+            return;
+        }
+
+        CheckNoDownloads();
+        string curBuildHash = CascHash.Sha256File(P(Build));
+        if (curBuildHash!=plan.OrigFiles[Build] &&
+            (!plan.NewFiles.ContainsKey(Build) || curBuildHash!=plan.NewFiles[Build])) {
+            DetachFromUpdatedBuild(plan);
+            return;
+        }
+        string newBuildHash;
+        bool hasNewBuild = plan.NewFiles.TryGetValue(Build, out newBuildHash);
+        Need(curBuildHash == plan.OrigFiles[Build] || (hasNewBuild && curBuildHash == newBuildHash),
+            "检测到客户端 .build.info 已被外部启动器更新，为避免回退您的新版本，已停止还原。您可直接点击「热更后重装中文」。");
+
+        {
+            GuardRestoreIndexes(plan);
+            // Treat files at previously owned index paths as external when bytes differ.
+            // A partial launcher update can replace a derived index before .build.info.
+            foreach (var item in plan.NewFiles.Concat(plan.OrigFiles)) {
+                if (item.Key==Build) continue;
+                string path=P(item.Key);
+                Need(!File.Exists(path) || CascHash.Sha256File(path)==item.Value,
+                    "资源或索引内容已被外部替换，已停止还原以保护新文件。请完成启动器更新并校验游戏文件。");
+            }
+        }
+        string savedDir = BackupDir + "keep-" + Guid.NewGuid().ToString("N").Substring(0, 16) + "/";
+        Idle();
+        CheckNoDownloads();
+        Need(CascHash.Sha256File(P(Build))==curBuildHash,"还原期间构建已改变。");
+        SaveState("restoring");
+
+        progress(25, "正在切回英文原版构建指针与索引…");
+        if (curBuildHash != plan.OrigFiles[Build]) {
+            Atomic(Build, File.ReadAllBytes(P(BackupDir + Build)), true);
+        }
+        foreach (var kv in plan.OrigFiles) {
+            if (!kv.Key.EndsWith(".idx", StringComparison.OrdinalIgnoreCase)) continue;
+            string p = P(kv.Key);
+            if (File.Exists(p) && CascHash.Sha256File(p) == kv.Value) continue;
+            if (File.Exists(p)) Atomic(savedDir + kv.Key, File.ReadAllBytes(p), false);
+            Atomic(kv.Key, File.ReadAllBytes(P(BackupDir + kv.Key)), true);
+        }
+
+        if (File.Exists(P(Mem))) {
+            string curMem = CascHash.Sha256File(P(Mem));
+            if (curMem != plan.CacheSig) {
+                Atomic(savedDir + Mem, File.ReadAllBytes(P(Mem)), false);
+                if (plan.CacheSig == "absent") File.Delete(P(Mem));
+            }
+        }
+        if (plan.CacheSig != "absent") {
+            Atomic(Mem, File.ReadAllBytes(P(BackupDir + Mem)), true);
+            Need(CascHash.Sha256File(P(Mem)) == plan.CacheSig, "恢复 shmem 校验失败。");
+        }
+
+        progress(55, "正在移除本补丁新增的中文分卷与派生索引…");
+        foreach (var kv in plan.NewFiles) {
+            if (kv.Key == Build) continue;
+            string p = P(kv.Key);
+            if (!File.Exists(p)) continue;
+            if (CascHash.Sha256File(p) == kv.Value) {
+                File.Delete(p);
+            } else throw new InvalidOperationException("还原期间文件已改变，保留原位："+kv.Key);
+            if (kv.Key.StartsWith("Data/config/", StringComparison.OrdinalIgnoreCase)) {
+                string parent = Path.GetDirectoryName(p);
+                for (int d = 0; d < 2 && !string.IsNullOrEmpty(parent) && Directory.Exists(parent); d++) {
+                    if (!Directory.EnumerateFileSystemEntries(parent).Any()) Directory.Delete(parent, false);
+                    parent = Path.GetDirectoryName(parent);
+                }
+            }
+        }
+
+        if (Partial && (!plan.PriorAddon || phase=="installed" && !HasPending)) {
+            try { RemoveAddon(); } catch { }
+        }
+
+        foreach (var kv in plan.OrigFiles) {
+            Need(File.Exists(P(kv.Key)) && CascHash.Sha256File(P(kv.Key)) == kv.Value, "还原后原版文件核对失败: " + kv.Key);
+        }
+        ClearStage(plan.NewFiles.Keys);
+        EndTransaction();
+        Result = "已完整还原为英文原版客户端（个人配置与角色存档均保留）。";
+    }
+
+    public void Run(string action) {
+#if TEST
+        using (var gate = new Mutex(false, "OctoCN55Test_" + Process.GetCurrentProcess().Id)) {
+#else
+        using (var gate = new Mutex(false, @"Local\OctoCN_Community41_70938")) {
+#endif
+            bool locked = false;
+            try {
+                try { locked = gate.WaitOne(0); } catch (AbandonedMutexException) { locked = true; }
+                Need(locked, "另一项安装或还原操作正在进行中。");
+                Idle();
+                storeDir=Store; upgrade=null;
+                if(action=="restore") SelectRecoveryStore();
+                if(HasPending && action!="restore") throw new InvalidOperationException("检测到中断的重装，请先点击还原英文，撤回本次未完成的操作。");
+                if (action == "inspect" || action == "check") InspectOnly();
+                else if (action == "compat") {
+                    RootCheck();
+                    Need(!Installed || IsSupersededByLauncherUpdate(),"请先还原已安装的原生中文。");
+                    using (var fs=File.OpenRead(source)) {
+                        ReadStubAndVerifyPayload(fs);
+                        byte[] names; NativePayloadData data;
+                        ReadPayloadSections(fs,true,out names,out data);
+                        EnsureSupplementAddon(names);
+                        Result="已安装兼容中文提示插件。请从 Octo 启动器进入游戏，在角色界面启用 OctoCN53。仅补充中文名称。";
+                    }
+                }
+                else if (action == "auto" || action == "install") AutoInstall();
+                else if (action == "restore" && Partial && !Installed) RemoveAddon();
+                else if (action == "restore") Restore();
+
+                else throw new ArgumentException("未知操作: " + action);
+                progress(100, "操作完成");
+            } finally {
+                if (locked) gate.ReleaseMutex();
+            }
+        }
+    }
+}

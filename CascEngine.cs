@@ -1,0 +1,627 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+internal static class CascHash {
+    static readonly uint[] PosXor = {
+        76781240u, 1923623579u, 3999427786u, 2568451407u,
+        366887089u, 4121471414u, 1109306494u, 2849332378u,
+        830460940u, 83556365u, 1030482289u, 1385381117u,
+        670452605u, 3337994523u, 3581247034u, 1815643973u
+    };
+
+    static uint Rot(uint n, int k) { return (n << k) | (n >> (32 - k)); }
+
+    public static void Lookup3(byte[] data, int offset, int length, ref uint high, ref uint low) {
+        if (length <= 12 || length > 24) throw new InvalidDataException("Invalid lookup3 input length.");
+        uint seed = unchecked(0xdeadbeefu + (uint)length + high);
+        uint x = BitConverter.ToUInt32(data, offset);
+        uint y = BitConverter.ToUInt32(data, offset + 4);
+        uint z = BitConverter.ToUInt32(data, offset + 8);
+        uint a = unchecked(seed + x), b = unchecked(seed + y), c = unchecked(seed + low + z);
+        int[] r1 = { 4, 6, 8, 16, 19, 4 };
+        for (int i = 0; i < r1.Length; i++) {
+            a = unchecked(a - c) ^ Rot(c, r1[i]);
+            uint oa = a, ob = b, oc = c;
+            a = ob; b = unchecked(oc + ob); c = oa;
+        }
+        byte[] tail = new byte[12];
+        Buffer.BlockCopy(data, offset + 12, tail, 0, length - 12);
+        x = BitConverter.ToUInt32(tail, 0);
+        y = BitConverter.ToUInt32(tail, 4);
+        z = BitConverter.ToUInt32(tail, 8);
+        a = unchecked(a + x); b = unchecked(b + y); c = unchecked(c + z);
+        int[] r2 = { 14, 11, 25, 16, 4, 14, 24 };
+        for (int i = 0; i < r2.Length; i++) {
+            c = unchecked((c ^ b) - Rot(b, r2[i]));
+            uint oa = a, ob = b, oc = c;
+            a = ob; b = oc; c = oa;
+        }
+        high = b; low = a;
+    }
+
+    public static uint Lookup3Single(byte[] data, uint initHigh = 0) {
+        uint h = initHigh, l = 0;
+        Lookup3(data, 0, data.Length, ref h, ref l);
+        return h;
+    }
+
+    public static int Bucket(byte[] key9) {
+        int val = 0;
+        for (int i = 0; i < 9; i++) val ^= key9[i];
+        return (val ^ (val >> 4)) & 15;
+    }
+
+    public static byte[] ArchiveHeader(byte[] key16, int blteSize, long address, ushort flags = 0) {
+        byte[] first = new byte[22];
+        for (int i = 0; i < 16; i++) first[i] = key16[15 - i];
+        Buffer.BlockCopy(BitConverter.GetBytes((uint)(30 + blteSize)), 0, first, 16, 4);
+        Buffer.BlockCopy(BitConverter.GetBytes(flags), 0, first, 20, 2);
+        uint csum = Lookup3Single(first, 1030482289u);
+        byte[] data = new byte[26];
+        Buffer.BlockCopy(first, 0, data, 0, 22);
+        Buffer.BlockCopy(BitConverter.GetBytes(csum), 0, data, 22, 4);
+
+        uint off32 = unchecked((uint)(address + 30));
+        byte[] words = BitConverter.GetBytes(PosXor[off32 % 16] ^ off32);
+        byte[] outHdr = new byte[30];
+        Buffer.BlockCopy(data, 0, outHdr, 0, 26);
+        int[] order = { 2, 3, 0, 1 };
+        for (int idx = 0; idx < 4; idx++) {
+            int col = order[idx];
+            byte x = 0;
+            for (int p = col; p < 26; p += 4) x ^= data[p];
+            x ^= words[(col + (int)(address & 3)) & 3];
+            outHdr[26 + idx] = x;
+        }
+        return outHdr;
+    }
+
+    public static byte[] Md5(byte[] data, int offset, int count) {
+        using (var md5 = MD5.Create()) return md5.ComputeHash(data, offset, count);
+    }
+
+    public static byte[] Md5(byte[] data) { return Md5(data, 0, data.Length); }
+
+    public static byte[] Sha256Bytes(byte[] data, int offset, int count) {
+        using (var sha = SHA256.Create()) return sha.ComputeHash(data, offset, count);
+    }
+
+    public static string Sha256Hex(byte[] data) {
+        using (var sha = SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "").ToLowerInvariant();
+    }
+
+    public static string Sha256File(string path) {
+        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (var sha = SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+    }
+
+    public static string Hex(byte[] b) {
+        return BitConverter.ToString(b).Replace("-", "").ToLowerInvariant();
+    }
+
+    public static string HexUpper(byte[] b) {
+        return BitConverter.ToString(b).Replace("-", "").ToUpperInvariant();
+    }
+
+    public static byte[] FromHex(string hex) {
+        byte[] r = new byte[hex.Length / 2];
+        for (int i = 0; i < r.Length; i++) r[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
+        return r;
+    }
+
+    public static uint Adler32(byte[] data, int offset, int count) {
+        const uint MOD = 65521u;
+        uint a = 1, b = 0;
+        int end = offset + count;
+        while (offset < end) {
+            int n = Math.Min(end - offset, 5552);
+            for (int i = 0; i < n; i++) {
+                a += data[offset++];
+                b += a;
+            }
+            a %= MOD;
+            b %= MOD;
+        }
+        return (b << 16) | a;
+    }
+
+    public static uint ReadBE32(byte[] b, int o) {
+        return ((uint)b[o] << 24) | ((uint)b[o + 1] << 16) | ((uint)b[o + 2] << 8) | b[o + 3];
+    }
+
+    public static int ReadBE24(byte[] b, int o) {
+        return (b[o] << 16) | (b[o + 1] << 8) | b[o + 2];
+    }
+
+    public static ushort ReadBE16(byte[] b, int o) {
+        return (ushort)((b[o] << 8) | b[o + 1]);
+    }
+
+    public static void WriteBE32(byte[] b, int o, uint v) {
+        b[o] = (byte)(v >> 24); b[o + 1] = (byte)(v >> 16); b[o + 2] = (byte)(v >> 8); b[o + 3] = (byte)v;
+    }
+
+    public static void WriteBE16(byte[] b, int o, ushort v) {
+        b[o] = (byte)(v >> 8); b[o + 1] = (byte)v;
+    }
+
+    public static void WriteBE24(byte[] b, int o, int v) {
+        b[o] = (byte)(v >> 16); b[o + 1] = (byte)(v >> 8); b[o + 2] = (byte)v;
+    }
+
+    public static bool BytesEqual(byte[] a, byte[] b) {
+        if (ReferenceEquals(a, b)) return true;
+        if (a == null || b == null || a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+        return true;
+    }
+
+    public static int CompareBytes(byte[] a, int ao, byte[] b, int bo, int len) {
+        for (int i = 0; i < len; i++) {
+            int d = a[ao + i] - b[bo + i];
+            if (d != 0) return d;
+        }
+        return 0;
+    }
+
+    public static byte[] Slice(byte[] src, int offset, int count) {
+        byte[] r = new byte[count];
+        Buffer.BlockCopy(src, offset, r, 0, count);
+        return r;
+    }
+}
+
+internal static class BlteCodec {
+    public static byte[] Decode(byte[] blte, byte[] expectedEKey = null, byte[] expectedCKey = null) {
+        if (blte == null || blte.Length < 9 || blte[0] != 'B' || blte[1] != 'L' || blte[2] != 'T' || blte[3] != 'E')
+            throw new InvalidDataException("BLTE 格式头无效。");
+        int hlen = (int)CascHash.ReadBE32(blte, 4);
+        if (expectedEKey != null) {
+            byte[] actualEk = CascHash.Md5(blte, 0, hlen > 0 ? hlen : blte.Length);
+            if (!CascHash.BytesEqual(actualEk, expectedEKey))
+                throw new InvalidDataException("BLTE 编码校验不匹配。");
+        }
+        byte[] raw;
+        if (hlen == 0) {
+            raw = DecodeChunk(blte, 8, blte.Length - 8, -1);
+        } else {
+            if (hlen < 36 || blte[8] != 0x0F) throw new InvalidDataException("BLTE 分块头不受支持。");
+            int nchunks = CascHash.ReadBE24(blte, 9);
+            if (12 + 24 * nchunks != hlen || hlen > blte.Length)
+                throw new InvalidDataException("BLTE 分块表越界。");
+            long totalRaw = 0;
+            for (int i = 0; i < nchunks; i++) totalRaw += CascHash.ReadBE32(blte, 16 + 24 * i);
+            if (totalRaw < 0 || totalRaw > 700000000L) throw new InvalidDataException("BLTE 解码大小越界。");
+            raw = new byte[(int)totalRaw];
+            int pos = hlen, outPos = 0;
+            for (int i = 0; i < nchunks; i++) {
+                int cSize = (int)CascHash.ReadBE32(blte, 12 + 24 * i);
+                int uSize = (int)CascHash.ReadBE32(blte, 16 + 24 * i);
+                if (cSize <= 0 || pos + cSize > blte.Length) throw new InvalidDataException("BLTE 数据块截断。");
+                byte[] md5 = CascHash.Md5(blte, pos, cSize);
+                if (CascHash.CompareBytes(md5, 0, blte, 20 + 24 * i, 16) != 0)
+                    throw new InvalidDataException("BLTE 分块 MD5 校验失败。");
+                byte[] part = DecodeChunk(blte, pos, cSize, uSize);
+                Buffer.BlockCopy(part, 0, raw, outPos, uSize);
+                pos += cSize;
+                outPos += uSize;
+            }
+            if (pos != blte.Length || outPos != raw.Length)
+                throw new InvalidDataException("BLTE 尾部长度不一致。");
+        }
+        if (expectedCKey != null) {
+            byte[] ck = CascHash.Md5(raw);
+            if (!CascHash.BytesEqual(ck, expectedCKey))
+                throw new InvalidDataException("BLTE 内容 CKey 校验不匹配。");
+        }
+        return raw;
+    }
+
+    public static bool TryDecodeUnencrypted(byte[] blte, byte[] expectedCKey, out byte[] actualEKey, out int rawSize) {
+        actualEKey = null; rawSize = 0;
+        try {
+            if (blte == null || blte.Length < 9 || blte[0] != 'B' || blte[1] != 'L' || blte[2] != 'T' || blte[3] != 'E')
+                return false;
+            int hlen = (int)CascHash.ReadBE32(blte, 4);
+            actualEKey = CascHash.Md5(blte, 0, hlen > 0 ? hlen : blte.Length);
+            byte[] raw = Decode(blte, actualEKey, expectedCKey);
+            rawSize = raw.Length;
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    static byte[] DecodeChunk(byte[] src, int offset, int count, int expectedSize) {
+        byte mode = src[offset];
+        if (mode == (byte)'N') {
+            int len = count - 1;
+            if (expectedSize >= 0 && len != expectedSize) throw new InvalidDataException("BLTE 明文块大小不符。");
+            return CascHash.Slice(src, offset + 1, len);
+        }
+        if (mode == (byte)'Z') {
+            if (count < 7) throw new InvalidDataException("BLTE Z 块过短。");
+            byte cmf = src[offset + 1], flg = src[offset + 2];
+            if ((cmf & 0x0F) != 8 || ((cmf * 256 + flg) % 31) != 0 || (flg & 0x20) != 0)
+                throw new InvalidDataException("Zlib 头部无效。");
+            uint expectedAdler = CascHash.ReadBE32(src, offset + count - 4);
+            byte[] result;
+            using (var ms = new MemoryStream(src, offset + 3, count - 7))
+            using (var ds = new DeflateStream(ms, CompressionMode.Decompress)) {
+                if (expectedSize >= 0) {
+                    result = new byte[expectedSize];
+                    int read = 0;
+                    while (read < expectedSize) {
+                        int got = ds.Read(result, read, expectedSize - read);
+                        if (got <= 0) throw new InvalidDataException("BLTE Z 块解压长度不足。");
+                        read += got;
+                    }
+                    if (ds.ReadByte() != -1) throw new InvalidDataException("BLTE Z 块存在多余数据。");
+                } else {
+                    using (var outMs = new MemoryStream()) {
+                        ds.CopyTo(outMs);
+                        result = outMs.ToArray();
+                    }
+                }
+            }
+            if (CascHash.Adler32(result, 0, result.Length) != expectedAdler)
+                throw new InvalidDataException("BLTE Z 块 Adler32 校验不匹配。");
+            return result;
+        }
+        throw new InvalidDataException("不支持的 BLTE 块模式: " + (char)mode);
+    }
+
+    public static byte[] Encode(byte[] raw, out byte[] ckey, out byte[] ekey) {
+        ckey = CascHash.Md5(raw);
+        const int CHUNK = 262144;
+        int nchunks = Math.Max(1, (raw.Length + CHUNK - 1) / CHUNK);
+        byte[][] chunks = new byte[nchunks][];
+        int[] uSizes = new int[nchunks];
+        int totalChunksLen = 0;
+        for (int i = 0; i < nchunks; i++) {
+            int off = i * CHUNK;
+            int len = Math.Min(CHUNK, raw.Length - off);
+            uSizes[i] = len;
+            uint adler = CascHash.Adler32(raw, off, len);
+            using (var ms = new MemoryStream()) {
+                ms.WriteByte((byte)'Z');
+                ms.WriteByte(0x78);
+                ms.WriteByte(0x9C);
+                if (len > 0) {
+                    using (var ds = new DeflateStream(ms, CompressionLevel.Optimal, true))
+                        ds.Write(raw, off, len);
+                } else {
+                    using (var ds = new DeflateStream(ms, CompressionLevel.Optimal, true)) { }
+                }
+                byte[] ab = new byte[4];
+                CascHash.WriteBE32(ab, 0, adler);
+                ms.Write(ab, 0, 4);
+                chunks[i] = ms.ToArray();
+            }
+            totalChunksLen += chunks[i].Length;
+        }
+        int hlen = 12 + 24 * nchunks;
+        byte[] outBlob = new byte[hlen + totalChunksLen];
+        outBlob[0] = (byte)'B'; outBlob[1] = (byte)'L'; outBlob[2] = (byte)'T'; outBlob[3] = (byte)'E';
+        CascHash.WriteBE32(outBlob, 4, (uint)hlen);
+        outBlob[8] = 0x0F;
+        CascHash.WriteBE24(outBlob, 9, nchunks);
+        int writePos = hlen;
+        for (int i = 0; i < nchunks; i++) {
+            byte[] c = chunks[i];
+            CascHash.WriteBE32(outBlob, 12 + 24 * i, (uint)c.Length);
+            CascHash.WriteBE32(outBlob, 16 + 24 * i, (uint)uSizes[i]);
+            byte[] cmd5 = CascHash.Md5(c);
+            Buffer.BlockCopy(cmd5, 0, outBlob, 20 + 24 * i, 16);
+            Buffer.BlockCopy(c, 0, outBlob, writePos, c.Length);
+            writePos += c.Length;
+        }
+        ekey = CascHash.Md5(outBlob, 0, hlen);
+        return outBlob;
+    }
+}
+
+internal sealed class CascRecord {
+    public byte[] OldCKey;
+    public byte[] CKey;
+    public byte[] EKey;
+    public int RawSize;
+    public bool ExistingFont;
+    public int SpecIndex;
+    public int cachedBlobSize;
+    byte[] blob;
+    public byte[] Blob {
+        get { return blob; }
+        set {
+            blob = value;
+            if (value != null) cachedBlobSize = value.Length;
+        }
+    }
+    public int BlobSize { get { return blob != null ? blob.Length : cachedBlobSize; } }
+}
+
+internal struct IdxLocation {
+    public int Volume;
+    public long Offset;
+    public int Size;
+}
+
+internal sealed class CascStoreReader : IDisposable {
+    public readonly string RootDir;
+    public readonly string BuildInfoText;
+    public readonly string BuildKey;
+    public readonly string Version;
+    public readonly string Product;
+    public readonly string Tags;
+    public readonly int ActiveLineIndex;
+    public readonly Dictionary<string, string> BuildConfig = new Dictionary<string, string>();
+    public readonly byte[] BuildConfigBytes;
+    public readonly string[] ActiveIdxRelPaths = new string[16];
+    public readonly byte[][] ActiveIdxBytes = new byte[16][];
+    public readonly uint[] ActiveIdxGenerations = new uint[16];
+    public readonly int MaxArchiveNumber;
+
+    readonly Dictionary<string, IdxLocation> indexMap = new Dictionary<string, IdxLocation>(StringComparer.Ordinal);
+    readonly Dictionary<int, FileStream> openVolumes = new Dictionary<int, FileStream>();
+
+    readonly string sourceArchives;
+    public CascStoreReader(string rootDir, bool preferZhDonor = false,string fallback=null) {
+        sourceArchives=fallback;
+        RootDir = Path.GetFullPath(rootDir).TrimEnd('\\');
+        string infoPath = Path.Combine(RootDir, ".build.info");
+        if (!File.Exists(infoPath)) throw new InvalidOperationException("缺少 .build.info 版本信息文件。");
+        BuildInfoText = File.ReadAllText(infoPath, Encoding.UTF8);
+        string[] lines = BuildInfoText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+        if (lines.Length < 2) throw new InvalidOperationException(".build.info 内容不完整。");
+
+        var cols = lines[0].Split('|').Select(s => s.Split('!')[0]).ToList();
+        int iActive = cols.IndexOf("Active"), iBuild = cols.IndexOf("Build Key"),
+            iVer = cols.IndexOf("Version"), iTags = cols.IndexOf("Tags"), iProd = cols.IndexOf("Product");
+        if (iBuild < 0) throw new InvalidOperationException(".build.info 缺少 Build Key 字段。");
+
+        int chosen = -1;
+        for (int i = 1; i < lines.Length; i++) {
+            if (string.IsNullOrWhiteSpace(lines[i])) continue;
+            var f = lines[i].Split('|');
+            if (f.Length != cols.Count) continue;
+            bool isActive = iActive < 0 || f[iActive] == "1";
+            string tags = iTags >= 0 ? f[iTags] : "";
+            if (preferZhDonor) {
+                if (tags.IndexOf("zhCN", StringComparison.OrdinalIgnoreCase) >= 0 && (chosen < 0 || isActive)) {
+                    chosen = i;
+                    if (isActive) break;
+                }
+            } else if (isActive) {
+                chosen = i;
+                break;
+            }
+        }
+        if (chosen < 0) {
+            for (int i = 1; i < lines.Length; i++) {
+                var f = lines[i].Split('|');
+                if (f.Length == cols.Count && Regex.IsMatch(f[iBuild], "^[0-9a-fA-F]{32}$")) { chosen = i; break; }
+            }
+        }
+        if (chosen < 0) throw new InvalidOperationException(".build.info 中未找到有效构建行。");
+
+        ActiveLineIndex = chosen;
+        var row = lines[chosen].Split('|');
+        BuildKey = row[iBuild].Trim().ToLowerInvariant();
+        Version = iVer >= 0 ? row[iVer].Trim() : "未知版本";
+        Tags = iTags >= 0 ? row[iTags] : "";
+        Product = iProd >= 0 ? row[iProd].Trim() : "";
+
+        if (!Regex.IsMatch(BuildKey, "^[0-9a-f]{32}$"))
+            throw new InvalidOperationException("Build Key 格式无效。");
+        string cfgPath = Path.Combine(RootDir, "Data", "config", BuildKey.Substring(0, 2), BuildKey.Substring(2, 2), BuildKey);
+        if (File.Exists(cfgPath)) {
+            BuildConfigBytes = File.ReadAllBytes(cfgPath);
+            if (CascHash.Hex(CascHash.Md5(BuildConfigBytes)) != BuildKey)
+                throw new InvalidOperationException("构建配置文件校验不匹配。");
+            foreach (string l in Encoding.ASCII.GetString(BuildConfigBytes).Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)) {
+                int eq = l.IndexOf(" = ", StringComparison.Ordinal);
+                if (eq > 0 && !l.StartsWith("#")) BuildConfig[l.Substring(0, eq).Trim()] = l.Substring(eq + 3).Trim();
+            }
+        } else if (!preferZhDonor) {
+            throw new InvalidOperationException("缺少构建配置文件: " + cfgPath);
+        }
+
+        string dataDir = Path.Combine(RootDir, "Data", "data");
+        if (!Directory.Exists(dataDir)) throw new InvalidOperationException("未找到 Data/data 目录。");
+
+        int maxVol = -1;
+        foreach (string f in Directory.GetFiles(dataDir, "data.*")) {
+            string ext = Path.GetExtension(f).TrimStart('.');
+            int v;
+            if (ext.Length >= 3 && int.TryParse(ext, out v) && v > maxVol) maxVol = v;
+        }
+        MaxArchiveNumber = maxVol;
+
+        uint[] shmemGens = null;
+        string shmemPath = Path.Combine(dataDir, "shmem");
+        if (!preferZhDonor && File.Exists(shmemPath)) {
+            byte[] sm = File.ReadAllBytes(shmemPath);
+            if (sm.Length >= 336 && BitConverter.ToUInt32(sm, 0) == 5) {
+                shmemGens = new uint[16];
+                for (int b = 0; b < 16; b++) shmemGens[b] = BitConverter.ToUInt32(sm, 272 + b * 4);
+            }
+        }
+
+        var allIdx = Directory.GetFiles(dataDir, "*.idx")
+            .Where(p => Regex.IsMatch(Path.GetFileName(p), "^(?i)[0-9a-f]{10}\\.idx$"))
+            .ToList();
+
+        for (int b = 0; b < 16; b++) {
+            string prefix = b.ToString("x2");
+            var candidates = allIdx
+                .Where(p => Path.GetFileName(p).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .Select(p => new {
+                    Path = p,
+                    Gen = Convert.ToUInt32(Path.GetFileNameWithoutExtension(p).Substring(2), 16)
+                })
+                .OrderBy(x => x.Gen)
+                .ToList();
+            if (candidates.Count == 0) throw new InvalidOperationException("缺少资源索引分桶 " + prefix + "。");
+
+            var pick = candidates.Last();
+            if (shmemGens != null) {
+                var byMem = candidates.FirstOrDefault(x => x.Gen == shmemGens[b]);
+                if (byMem != null) pick = byMem;
+            }
+            byte[] buf = File.ReadAllBytes(pick.Path);
+            if (buf.Length < 40 || buf[12] != 4 || buf[13] != 5 || buf[14] != 9 || buf[15] != 30)
+                throw new InvalidOperationException("资源索引格式不受支持: " + Path.GetFileName(pick.Path));
+            int tableLen = BitConverter.ToInt32(buf, 32);
+            if (tableLen < 0 || tableLen % 18 != 0 || 40 + tableLen > buf.Length)
+                throw new InvalidOperationException("资源索引损坏: " + Path.GetFileName(pick.Path));
+
+            ActiveIdxRelPaths[b] = "Data/data/" + Path.GetFileName(pick.Path);
+            ActiveIdxBytes[b] = buf;
+            ActiveIdxGenerations[b] = pick.Gen;
+
+            for (int pos = 40; pos < 40 + tableLen; pos += 18) {
+                int sz = BitConverter.ToInt32(buf, pos + 14);
+                if (sz <= 30) continue;
+                string k9 = CascHash.Hex(CascHash.Slice(buf, pos, 9));
+                long addr = 0;
+                for (int k = 9; k < 14; k++) addr = (addr << 8) | buf[pos + k];
+                var loc = new IdxLocation {
+                    Volume = (int)(addr >> 30),
+                    Offset = addr & 0x3fffffffL,
+                    Size = sz
+                };
+                if (!indexMap.ContainsKey(k9)) indexMap[k9] = loc;
+            }
+        }
+    }
+
+    public bool HasPrefix(byte[] ek9) {
+        return indexMap.ContainsKey(CascHash.Hex(ek9));
+    }
+
+    public bool TryGetLocation(byte[] ek9, out IdxLocation loc) {
+        return indexMap.TryGetValue(CascHash.Hex(ek9), out loc);
+    }
+
+    FileStream OpenVolume(int vol) {
+        FileStream fs;
+        if (!openVolumes.TryGetValue(vol, out fs)) {
+            string p = Path.Combine(RootDir, "Data", "data", "data." + vol.ToString("D3"));
+#if TEST
+            if ((!File.Exists(p) || new FileInfo(p).Length <= 64) && !string.IsNullOrEmpty(Test.ReadOnlyBaseDataDir)) {
+                string fallbackP = Path.Combine(Test.ReadOnlyBaseDataDir, "Data", "data", "data." + vol.ToString("D3"));
+                if (File.Exists(fallbackP)) p = fallbackP;
+            }
+#endif
+            if (!File.Exists(p) && sourceArchives!=null) p=Path.Combine(sourceArchives,"Data","data","data."+vol.ToString("D3"));
+            if (!File.Exists(p)) throw new FileNotFoundException("缺少数据分卷 data." + vol.ToString("D3"), p);
+            fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            openVolumes[vol] = fs;
+        }
+        return fs;
+    }
+
+    public byte[] ReadBlob(IdxLocation loc, int expectedBlteLen = -1) {
+        FileStream fs = OpenVolume(loc.Volume);
+        if (loc.Offset < 0 || loc.Offset + loc.Size > fs.Length)
+            throw new InvalidDataException("数据分卷偏移越界: data." + loc.Volume.ToString("D3"));
+        fs.Position = loc.Offset;
+        byte[] buf = new byte[loc.Size];
+        int read = 0;
+        while (read < loc.Size) {
+            int got = fs.Read(buf, read, loc.Size - read);
+            if (got <= 0) throw new InvalidDataException("读取数据分卷中断。");
+            read += got;
+        }
+        byte[] blte;
+        if (buf.Length >= 4 && buf[0] == 'B' && buf[1] == 'L' && buf[2] == 'T' && buf[3] == 'E') {
+            blte = buf;
+        } else if (buf.Length > 34 && buf[30] == 'B' && buf[31] == 'L' && buf[32] == 'T' && buf[33] == 'E') {
+            blte = CascHash.Slice(buf, 30, buf.Length - 30);
+        } else {
+            throw new InvalidDataException("分卷偏移处未找到 BLTE 标记。");
+        }
+        if (expectedBlteLen >= 0 && blte.Length != expectedBlteLen)
+            throw new InvalidDataException("BLTE 长度与预期不符。");
+        return blte;
+    }
+
+    public byte[] ReadManifest(string field) {
+        string val;
+        if (!BuildConfig.TryGetValue(field, out val))
+            throw new InvalidOperationException("构建配置缺少字段 " + field);
+        string[] parts = val.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        byte[] ck = CascHash.FromHex(parts[0]);
+        byte[] ek = CascHash.FromHex(parts[1]);
+        IdxLocation loc;
+        if (!TryGetLocation(CascHash.Slice(ek, 0, 9), out loc))
+            throw new InvalidOperationException("本地索引中未找到清单 " + field);
+        byte[] blte = ReadBlob(loc);
+        return BlteCodec.Decode(blte, ek, ck);
+    }
+
+    public static Dictionary<string, List<byte[]>> ParseEncodingCKeys(byte[] enc, HashSet<string> wantedCKeysHex) {
+        if (enc.Length < 22 || enc[0] != 'E' || enc[1] != 'N' || enc[2] != 1 || enc[3] != 16 || enc[4] != 16)
+            throw new InvalidDataException("Encoding 表格式无效。");
+        int pageSize = CascHash.ReadBE16(enc, 5) * 1024;
+        int nc = (int)CascHash.ReadBE32(enc, 9);
+        int specSize = (int)CascHash.ReadBE32(enc, 18);
+        int headerStart = 22 + specSize;
+        int pagesStart = headerStart + nc * 32;
+        if (pageSize <= 0 || pagesStart + (long)nc * pageSize > enc.Length)
+            throw new InvalidDataException("Encoding 分页尺寸异常。");
+
+        var result = new Dictionary<string, List<byte[]>>(StringComparer.Ordinal);
+        if (wantedCKeysHex != null && wantedCKeysHex.Count == 0) return result;
+
+        // If wantedCKeysHex is small/medium, use binary search on page first-keys; otherwise linear scan
+        if (wantedCKeysHex != null && wantedCKeysHex.Count <= 2048) {
+            byte[][] firstKeys = new byte[nc][];
+            for (int p = 0; p < nc; p++) firstKeys[p] = CascHash.Slice(enc, headerStart + p * 32, 16);
+            var pagesToRead = new HashSet<int>();
+            foreach (string hex in wantedCKeysHex) {
+                byte[] target = CascHash.FromHex(hex);
+                int lo = 0, hi = nc;
+                while (lo < hi) {
+                    int mid = (lo + hi) / 2;
+                    if (CascHash.CompareBytes(firstKeys[mid], 0, target, 0, 16) <= 0) lo = mid + 1;
+                    else hi = mid;
+                }
+                pagesToRead.Add(Math.Max(0, lo - 1));
+            }
+            foreach (int p in pagesToRead) ScanEncodingPage(enc, pagesStart + p * pageSize, pageSize, wantedCKeysHex, result);
+        } else {
+            for (int p = 0; p < nc; p++) ScanEncodingPage(enc, pagesStart + p * pageSize, pageSize, wantedCKeysHex, result);
+        }
+        return result;
+    }
+
+    static void ScanEncodingPage(byte[] enc, int pageStart, int pageSize, HashSet<string> wanted, Dictionary<string, List<byte[]>> result) {
+        int i = pageStart, endPage = pageStart + pageSize;
+        while (i + 38 <= endPage && enc[i] != 0) {
+            int n = enc[i];
+            int rowEnd = i + 22 + 16 * n;
+            if (rowEnd > endPage) throw new InvalidDataException("Encoding 页条目越界。");
+            string ckHex = CascHash.Hex(CascHash.Slice(enc, i + 6, 16));
+            if (wanted == null || wanted.Contains(ckHex)) {
+                var list = new List<byte[]>(n);
+                for (int j = i + 22; j < rowEnd; j += 16) list.Add(CascHash.Slice(enc, j, 16));
+                result[ckHex] = list;
+            }
+            i = rowEnd;
+        }
+    }
+
+    public void Dispose() {
+        foreach (var fs in openVolumes.Values) fs.Dispose();
+        openVolumes.Clear();
+    }
+}
