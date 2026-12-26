@@ -54,10 +54,11 @@ internal sealed partial class Installer {
         Need(ends.Count>0,"没有可验证的原版分卷。");
         bool installing=output!=null;
         bool full=installing || plan.Volumes.Count!=0;
-        if(!installing && (storeDir==Store || full)){
+        bool includesMarkers=storeDir==Store || storeDir==V5511;
+        if(!installing && (includesMarkers || full)){
             // Up through 5.5.10 only ordinary resource rows produced digest entries.
             // Omitted marker-only volumes still require full physical marker checks.
-            var required=ends.Where(x=>storeDir==Store||x.Value>480).Select(x=>VolPath(x.Key)).ToArray();
+            var required=ends.Where(x=>includesMarkers||x.Value>480).Select(x=>VolPath(x.Key)).ToArray();
             Need(plan.Volumes.Count==required.Length && required.All(plan.Volumes.ContainsKey),"原版分卷摘要清单缺失或不完整，已保留记录。");
         }
         int n=0;

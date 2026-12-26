@@ -8,13 +8,13 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("OctoCN 简体中文安装工具 (热更自适应原生版)")]
 [assembly: AssemblyDescription("OctoWoW Forever Hotfix-Resilient Native Simplified Chinese")]
-[assembly: AssemblyVersion("5.5.11.0")]
-[assembly: AssemblyFileVersion("5.5.11.0")]
+[assembly: AssemblyVersion("5.5.12.0")]
+[assembly: AssemblyFileVersion("5.5.12.0")]
 
 internal sealed class Window : Form {
     static readonly Color Gold = Color.FromArgb(255, 189, 85), TextWhite = Color.FromArgb(241, 244, 248),
         Dim = Color.FromArgb(181, 192, 209), Slate = Color.FromArgb(47, 60, 80);
-    static readonly string Title = "OctoCN  /  简体中文 5.5.11（KMT 保护版）";
+    static readonly string Title = "OctoCN  /  简体中文 5.5.12（字体与插件兼容版）";
 
     readonly string source;
     readonly TextBox path;
@@ -87,6 +87,8 @@ internal sealed class Window : Form {
     }
 
     Button compat;
+    readonly CheckBox locale=new CheckBox();
+    readonly ComboBox fontMode=new ComboBox();
     readonly CheckBox art = new CheckBox(); 
     bool Interrupted() {return File.Exists(Path.Combine(Normalize(path.Text), Installer.Store, "pending.txt"));}
     bool Older() {return Installer.Recoverable.Skip(1).Any(n=>File.Exists(Path.Combine(Normalize(path.Text),n,"active.txt")) || File.Exists(Path.Combine(Normalize(path.Text),n,"pending.txt")));}
@@ -112,6 +114,7 @@ internal sealed class Window : Form {
         } catch { valid = false; }
         check.Enabled = valid && !working;
         art.Enabled=valid && !working && !older && !active && !interrupted;
+        locale.Enabled=fontMode.Enabled=art.Enabled;
         restore.Enabled = (active || partial || superseded || older || interrupted || valid) && !working;
         compat.Enabled = valid && !working && !active && !partial && Installer.IsSetup(source);
         browse.Enabled = path.Enabled = !working;
@@ -153,7 +156,7 @@ internal sealed class Window : Form {
         string folder = Normalize(path.Text);
         if ((op == "restore" || op == "install") && MessageBox.Show(this,
             (op == "install"
-                ? "将读取原分卷计算摘要，备份并替换当前 16 个索引和构建指针，另写中文分卷。更新前请先还原英文。"
+                ? "将读取原分卷计算摘要，备份并替换当前 16 个索引和构建指针，另写中文分卷。更新前请先还原英文。\n"+fontMode.Text+"。"+(locale.Checked?"加载插件时优先简中（兼容的 AceLocale 插件）。":"不启用插件简中兼容。")
                 : "还原前将核对原分卷和英文构建，可能需要几分钟。若官方已换版，将保留新版文件。仅对可确认的未引用旧分卷或跨目录缓存进行备份隔离。") +
             "\n\n目标目录：" + folder + "\n\n操作期间请确保游戏与 Octo 启动器均已关闭。",
             Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
@@ -183,7 +186,7 @@ internal sealed class Window : Form {
 
         working = true; RefreshState(); bar.Value = 0;
         try {
-            var app = new Installer(folder, source, Progress) { Donor = donor, AllowNoDonor = allowNoDonor, TextOnly = !art.Checked || donor==null };
+            var app = new Installer(folder, source, Progress) { FontMode=fontMode.SelectedIndex, PluginLocale=locale.Checked, Donor = donor, AllowNoDonor = allowNoDonor, TextOnly = !art.Checked || donor==null };
             await Task.Run(() => app.Run(op == "install" ? "auto" : op == "check" ? "inspect" : op));
             details.Text = app.Result != "" ? app.Result : op == "restore" ? "已还原英文原版。请使用 Octo 启动器。" : "操作完成。";
             bar.Value = 100;
@@ -204,11 +207,11 @@ internal sealed class Window : Form {
         BackColor = Color.FromArgb(22, 30, 44); ForeColor = TextWhite;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(674, 514);
+        ClientSize = new Size(674, 572);
 
-        Caption("OCTOCN    /    FOREVER    •    5.5.11 HOTFIX-RESILIENT NATIVE", 28, 22, 585, 24, 10, Gold, true);
+        Caption("OCTOCN    /    FOREVER    •    5.5.12 HOTFIX-RESILIENT NATIVE", 28, 22, 585, 24, 10, Gold, true);
         Caption("简体中文补丁", 26, 52, 415, 51, 24, TextWhite, true);
-        Caption("5.5.11  /  热更自适应版", 435, 67, 215, 32, 11, Gold, true);
+        Caption("5.5.12  /  插件兼容版", 435, 67, 215, 32, 11, Gold, true);
         Caption("选择 OctoWoW Forever 游戏根目录（内含 Data 和 _forever_ 文件夹）", 29, 122, 610, 29, 10, Dim, false);
 
         path = new TextBox {
@@ -229,11 +232,18 @@ internal sealed class Window : Form {
         art.Text="可选：从战网提取经校验的中文贴图（默认保留原图）";
         art.Location=new Point(32,394);art.Size=new Size(609,30);
         art.Checked=false; Controls.Add(art);
-        check = ActionButton("检查文件", 32, 438, 135, 44, false);
-        restore = ActionButton("还原英文", 181, 438, 138, 44, false);
-        install = ActionButton("安装简体中文", 434, 438, 208, 44, true);
+        fontMode.DropDownStyle=ComboBoxStyle.DropDownList;
+        fontMode.Items.AddRange(new string[]{"字体 · 优先沿用玩家中文字体","字体 · 智能补全缺失字形","字体 · 内置中文（保留外置）","字体 · 完全不处理"});
+        fontMode.Location=new Point(32,437);fontMode.Width=270; fontMode.SelectedIndex=0;
+        Controls.Add(fontMode);
+        locale.Text="插件简中兼容（AceLocale、任务与指南）";
+        locale.Location=new Point(312,434);locale.Size=new Size(339,36);locale.Checked=true;
+        Controls.Add(locale);
+        check = ActionButton("检查文件", 32, 489, 135, 44, false);
+        restore = ActionButton("还原英文", 181, 489, 138, 44, false);
+        install = ActionButton("安装简体中文", 434, 489, 208, 44, true);
 
-        compat = ActionButton("仅装提示", 329,438,96,44,false);
+        compat = ActionButton("仅装提示", 329,489,96,44,false);
         compat.Click += (s,e) => {
             if (MessageBox.Show(this,"仅安装游戏内中文名称提示插件，保留官方资源。适合启动器反复恢复英文的情况。继续吗？",Title,MessageBoxButtons.OKCancel)==DialogResult.OK) Operate("compat");
         };

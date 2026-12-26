@@ -1,6 +1,9 @@
 -- Input is the rendered line. Do not touch tooltip data, spell records or links.
 local cn556suffix={
     ["野熊之"]="野熊之", ["of the Bear"]="野熊之",
+    ["of the Tiger"]="猛虎之", ["of the Eagle"]="雄鹰之", ["of the Monkey"]="灵猴之",
+    ["of the Wolf"]="野狼之", ["of the Owl"]="夜枭之", ["of the Boar"]="野猪之",
+    ["of the Whale"]="巨鲸之", ["of the Falcon"]="猎鹰之", ["of the Gorilla"]="猩猩之",
     ["猛虎之"]="猛虎之", ["雄鹰之"]="雄鹰之", ["灵猴之"]="灵猴之",
     ["野狼之"]="野狼之", ["夜枭之"]="夜枭之", ["野猪之"]="野猪之",
     ["巨鲸之"]="巨鲸之", ["猎鹰之"]="猎鹰之", ["猩猩之"]="猩猩之"
@@ -39,9 +42,13 @@ local function cn556ById(data,line,x)
     if isItem and not (line.type==Enum.TooltipDataLineType.ItemName or (data.lines and data.lines[1]==line)) then return x end
     local a,b,c=cn51Parts(x)
     if not b then a,b,c="",x,"" end
-    if b:find("|",1,true) then return x end
+    if b:find("|",1,true) then
+        if isItem then return x end
+        b=b:gsub("|c%x%x%x%x%x%x%x%x([%d.,]+%%?)|r","%1")
+        if b:find("|",1,true) then return x end
+    end
     if isItem then
-        local base,tail=b:match("^(.+)%s+(of the Bear)$")
+        local base,tail=b:match("^(.+)%s+(of the %a+)$")
         if not base then base,tail=b:match("^(.+)%s+(%S+之)$") end
         local suffix=tail and cn556suffix[tail]
         if not suffix then return x end
@@ -147,6 +154,13 @@ do
         if attached or not tip or not tip.NumLines then return end
         attached=true
         if tip.HookScript then tip:HookScript("OnShow",function(t) pcall(draw,t,false) end) end
+        if tip.AddDoubleLine and type(hooksecurefunc)=="function" then
+            hooksecurefunc(tip,"AddDoubleLine",function(t,x)
+                if t==tip and cn8Public(x) and type(x)=="string" and #x>=4 and x:find("[a-zA-Z]") then
+                    pcall(draw,t,true)
+                end
+            end)
+        end
         if tip.AddLine and type(hooksecurefunc)=="function" then
             hooksecurefunc(tip,"AddLine",function(t,x)
                 if t==tip and cn8Public(x) and type(x)=="string" and #x>=4 and x:find("[a-zA-Z]") then

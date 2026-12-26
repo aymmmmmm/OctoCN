@@ -132,7 +132,7 @@ def compile_pack():
                 if name.strip():names[name.strip()].add(talents[int(sid)])
     names.pop('',None)
     assert names['强化拳击']==names['Improved Pummel']=={102}
-    source=(here/'Tooltip556.lua').read_text(encoding='utf-8-sig')
+    source=(here/'Tooltip556.lua').read_text(encoding='utf-8-sig')+'\n'+(here/'Display5512.lua').read_text(encoding='utf-8-sig')
     lines=['local cn556rules,cn556byid={},{};']
     def chunks(items):
         for i in range(0,len(items),1000):

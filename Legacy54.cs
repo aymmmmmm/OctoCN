@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
 internal sealed partial class Installer {
-    const string V54="OctoCN-Community540", V557="OctoCN-Community557", V558="OctoCN-Community558", V559="OctoCN-Community559",V5510="OctoCN-Community5510";
+    const string V54="OctoCN-Community540", V557="OctoCN-Community557", V558="OctoCN-Community558", V559="OctoCN-Community559",V5510="OctoCN-Community5510",V5511="OctoCN-Community5511";
     bool Legacy54 {get{return storeDir==V54;}}
     const string LegacyProfile="_forever_/WTF/OctoCN_Community50/zhCN.wtf";
     // A prior finish marker cannot prove the files are still gone after an
@@ -56,7 +56,7 @@ internal sealed partial class Installer {
     void ReattachLegacy(){
         if(Installed)return;
         string selected=null,id=null;
-        foreach(var v in new[]{V54,V558,V559,V5510,Store}){
+        foreach(var v in new[]{V54,V558,V559,V5510,V5511,Store}){
             var candidate=OrphanIn(v);
             if(candidate==null)continue;
             Need(selected==null,"多个版本残留交叉，无法确认恢复顺序。已停止写入。");
@@ -79,9 +79,10 @@ internal sealed partial class Installer {
     void CheckLegacy54(){
         if(!Installed){
             Need(OrphanIn(V54)==null,"发现可核对的 5.4 残留分卷或索引，请先点「还原英文」清理旧事务。");
+            Need(OrphanIn(V5511)==null,"发现 5.5.11 残留，请先点「还原英文」核对旧记录。");
             Need(OrphanIn(V5510)==null,"发现 5.5.10 残留，请先点「还原英文」核对旧记录。");
             Need(OrphanIn(V559)==null,"发现 5.5.9 残留，请先点「还原英文」核对并清理旧事务。");
-            Need(OrphanIn(Store)==null,"发现 5.5.11 残留，请先点「还原英文」核对并清理旧事务。");
+            Need(OrphanIn(Store)==null,"发现 5.5.12 残留，请先点「还原英文」核对并清理旧事务。");
             Need(OrphanIn(V558)==null,"发现 5.5.8 残留，请先点「还原英文」核对并清理旧事务。");
         }
         if(File.Exists(P(LegacyProfile)) || File.Exists(P("启动中文5.4.cmd")))

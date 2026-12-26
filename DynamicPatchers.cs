@@ -506,7 +506,7 @@ internal sealed class LuaPatchResult {
 internal static class LuaPatcher {
     static readonly Encoding Utf8NoBom = new UTF8Encoding(false, true);
 
-    internal static byte[] Tooltip556(byte[] patched) {
+    internal static byte[] Tooltip556(byte[] patched,bool pluginLocale=true) {
         string text=Utf8NoBom.GetString(patched);
         const string marker="local function cn51Tip(frame,line,x)";
         const string route="    local localized=cn511Line(data,line,x)";
@@ -518,7 +518,10 @@ internal static class LuaPatcher {
         using(var uncompressed=new System.IO.Compression.GZipStream(input,System.IO.Compression.CompressionMode.Decompress))
         using(var reader=new StreamReader(uncompressed,Utf8NoBom,true)){
             text=text.Insert(call,"    local translated=cn556Line(data,line,x,frame)\n    if translated~=x then return translated end\n");
-            return Utf8NoBom.GetBytes(text.Insert(pos,reader.ReadToEnd()+"\n"));
+            var rules=reader.ReadToEnd();
+            const string flag="local pluginCompatibility=true -- OctoCN5512";
+            if(!pluginLocale)rules=rules.Replace(flag,"local pluginCompatibility=false -- OctoCN5512");
+            return Utf8NoBom.GetBytes(text.Insert(pos,rules+"\n"));
         }
     }
     public static LuaPatchResult Apply(LuaScriptSpec spec, byte[] liveUtf8) {

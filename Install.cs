@@ -167,7 +167,7 @@ internal sealed class NativePayloadData {
 }
 
 internal sealed partial class Installer {
-    public const string Store = "OctoCN-Community5511", Manager = "OctoCN-5511.exe";
+    public const string Store = "OctoCN-Community5512", Manager = "OctoCN-5512.exe";
     public const string Addon = "_forever_/Interface/AddOns/OctoCN53";
     const string Toc = "OctoCN53.toc", Lua = "Names.lua";
     const string Build = ".build.info", Mem = "Data/data/shmem", Wtf = "_forever_/WTF/Config.wtf";
@@ -176,7 +176,7 @@ internal sealed partial class Installer {
     string Pending {get{return storeDir+"/pending.txt";}}
     bool HasPending {get{return File.Exists(P(Pending));}}
     string Journal {get{return HasPending?Pending:State;}}
-    public static readonly string[] Links = { "还原英文5.5.11.cmd" };
+    public static readonly string[] Links = { "还原英文5.5.12.cmd" };
 
     static readonly string[] LegacyStores = {
         "OctoCN-Community41", "OctoCN-Community50", "OctoCN-Community501", "OctoCN-Community502",
@@ -184,7 +184,7 @@ internal sealed partial class Installer {
         "OctoCN-Community507", "OctoCN-Community508", "OctoCN-Community509", "OctoCN-Community510",
         "OctoCN-Community5100", "OctoCN-Community511", "OctoCN-Community512", "OctoCN-Community513",
         "OctoCN-Community514", "OctoCN-Community515", "OctoCN-Community516", "OctoCN-Community520",
-        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555", "OctoCN-Community556", V557, V558, V559, V5510
+        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555", "OctoCN-Community556", V557, V558, V559, V5510, V5511
     };
 
     static readonly Encoding Latin = Encoding.GetEncoding(28591);
@@ -194,6 +194,8 @@ internal sealed partial class Installer {
     public string Donor;
     public bool AllowNoDonor;
     public bool TextOnly;
+    public int FontMode=0;
+    public bool PluginLocale=true;
     public string Result = "";
     string transaction;
 
@@ -293,7 +295,7 @@ internal sealed partial class Installer {
 
     byte[] ReadStubAndVerifyPayload(FileStream fs) {
         long stubLen = fs.Length - Map.PayloadSize;
-        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.11 安装包运行此操作。");
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.12 安装包运行此操作。");
         fs.Position = 0;
         byte[] stub = new byte[(int)stubLen];
         Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
@@ -362,7 +364,7 @@ internal sealed partial class Installer {
         foreach (string s in LegacyStores) {
             if (File.Exists(P(s + "/active.txt")) || File.Exists(P(s + "/pending.txt"))) {
                 string label = s.Replace("OctoCN-Community", "");
-                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.11。");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.12。");
             }
         }
     }
@@ -644,7 +646,7 @@ internal sealed partial class Installer {
 
         public int Fonts,CoveredFonts;
         public readonly List<string> FontReport=new List<string>();
-        public bool DynamicTooltip;
+        public bool DynamicTooltip,Login,PluginChinese;
         public int ExactBaselineDb2Tables;
         public int HotfixMergedDb2Tables;
         public int UnchangedDonorDb2Tables;
@@ -672,6 +674,65 @@ internal sealed partial class Installer {
         return (int)Math.Min(int.MaxValue, total);
     }
 
+    const int LoginFile=5612756;
+    internal static byte[] TranslateLogin(byte[] raw){
+        if(raw==null || raw.Length>2097152 || Array.IndexOf(raw,(byte)0)>=0)return null;
+        var utf8=new UTF8Encoding(false,true);
+        string text=utf8.GetString(raw);
+        // Patch a single stock Octo label. No edits to input, events or navigation.
+        const string label="self.UI.AccountEditBox.Label:SetText(\"Account\")";
+        int at=text.IndexOf(label,StringComparison.Ordinal);
+        if(at<0 || at!=text.LastIndexOf(label,StringComparison.Ordinal))return null;
+        int line=text.LastIndexOf('\n',at)+1;
+        string prefix=text.Substring(line,at-line).Trim();
+        if(prefix!="" && prefix!="self.UI.AccountEditBox:SetText(\"\");")return null;
+        int end=text.IndexOf('\n',at);if(end<0)end=text.Length;
+        string tail=text.Substring(at+label.Length,end-at-label.Length).Trim();
+        if(tail.StartsWith(";",StringComparison.Ordinal))tail=tail.Substring(1).Trim();
+        if(tail!="" && !tail.StartsWith("--",StringComparison.Ordinal))return null;
+        const string replacement=@"self.UI.AccountEditBox.Label:SetText(""账号"");
+        do
+            local captions={Database=""数据库"",Community=""社区"",Menu=""菜单"",Support=""支持"",Website=""官网"",News=""新闻"",Forums=""论坛""}
+            local function labels()
+                local left=120
+                local function visit(f,depth)
+                    if not f or left<1 or depth>4 then return end
+                    left=left-1
+                    if f.IsForbidden and f:IsForbidden() then return end
+                    if f.IsObjectType and f:IsObjectType(""Button"") and f.GetText and f.SetText then
+                        local v=captions[f:GetText()]
+                        if v then f:SetText(v) end
+                    end
+                    if f.GetChildren then
+                        for _,ch in ipairs({f:GetChildren()}) do visit(ch,depth+1) end
+                    end
+                end
+                visit(self,0)
+            end
+            pcall(labels)
+            if C_Timer and C_Timer.After then pcall(C_Timer.After,0,function() pcall(labels) end) end
+        end";
+        return utf8.GetBytes(text.Substring(0,at)+replacement+text.Substring(at+label.Length));
+    }
+    static void AddLogin(CascStoreReader store,DynamicMergePlan mp,Dictionary<string,List<byte[]>> enc,bool emit){
+        byte[] before;
+        List<byte[]> keys;
+        if(!mp.LiveEnCKeyByFid.TryGetValue(LoginFile,out before) || !enc.TryGetValue(CascHash.Hex(before),out keys))return;
+        foreach(byte[] key in keys){
+            IdxLocation loc;
+            if(!store.TryGetLocation(CascHash.Slice(key,0,9),out loc) || loc.Size>4*1024*1024)continue;
+            try{
+                var next=TranslateLogin(BlteCodec.Decode(store.ReadBlob(loc),key,before));
+                if(next==null)return;
+                if(emit){
+                    byte[] ck,ek;
+                    var blob=BlteCodec.Encode(next,out ck,out ek);
+                    mp.SharedUi.Add(LoginFile,new CascRecord{OldCKey=before,CKey=ck,EKey=ek,Blob=blob,RawSize=next.Length});
+                }
+                mp.Login=true;return;
+            }catch(InvalidDataException){}catch(DecoderFallbackException){}catch(IOException){}
+        }
+    }
     static readonly int[] FontIds = {615958,615960,615961,615962,615964,615970,615974};
     DynamicMergePlan BuildDynamicMergePlan(CascStoreReader baseStore, NativePayloadData native, bool encodeOutputs) {
         var mp = new DynamicMergePlan();
@@ -714,6 +775,7 @@ internal sealed partial class Installer {
 
             var uiTargetSet = new HashSet<int>(native.UiScripts.Select(u => u.Fid));
             var targets = new HashSet<int>(uiTargetSet);
+            targets.Add(LoginFile);
             targets.UnionWith(FontIds);
             foreach (var item in native.Db2Tables) targets.Add(item.Fid);
             foreach (var item in native.EmbeddedAssets) targets.UnionWith(item.Fids);
@@ -754,12 +816,14 @@ internal sealed partial class Installer {
                 byte[] uck;
                 if (liveUiCKeyByFid.TryGetValue(u.Fid, out uck)) wantedCKeys.Add(CascHash.Hex(uck));
             }
-            foreach(int id in FontIds) {
+            foreach(int id in FontIds.Concat(new int[]{LoginFile})) {
                 byte[] key;
                 if (mp.LiveEnCKeyByFid.TryGetValue(id,out key)) wantedCKeys.Add(CascHash.Hex(key));
             }
             var encMap = CascStoreReader.ParseEncodingCKeys(origEnc, wantedCKeys);
-            MapFonts(baseStore,mp,encMap,encodeOutputs);
+            AddLogin(baseStore,mp,encMap,encodeOutputs);
+            mp.Notes.Add(mp.Login?"登录脚本已适配":"登录脚本未找到可信锚点，保留原版");
+            MapFonts(baseStore,mp,encMap,encodeOutputs,FontMode);
 
             using (var md5 = MD5.Create()) {
                 // 1. Dynamically merge all 252 DB2 tables!
@@ -909,8 +973,8 @@ internal sealed partial class Installer {
                     }
 
                     if(u.IsHost && lres.Outcome==LuaPatchOutcome.FullPatched){
-                        var improved=LuaPatcher.Tooltip556(lres.PatchedUtf8);
-                        if(improved!=null) { lres.PatchedUtf8=improved; mp.DynamicTooltip=true; }
+                        var improved=LuaPatcher.Tooltip556(lres.PatchedUtf8,PluginLocale);
+                        if(improved!=null) { lres.PatchedUtf8=improved; mp.DynamicTooltip=true; mp.PluginChinese=PluginLocale; }
                         mp.Notes.Add(improved==null?"提示框结构变动，保留原提示":"已合入装备后缀、天赋、技能与光环描述规则");
                     }
                     if (encodeOutputs) {
@@ -1017,7 +1081,7 @@ internal sealed partial class Installer {
                (mp.SkippedUiScripts > 0 ? "，跳过重写脚本 " + mp.SkippedUiScripts + " 份" : "") + "）")
             : "（保留原表 " + mp.PassthroughEnglishDb2Tables + " 张）";
         return "Octo " + baseStore.Version + " (分卷 000.." + baseStore.MaxArchiveNumber.ToString("D3") + ")：" +
-            "原生合入数据表 " + db2Ready + "/252 张、界面脚本 " + uiReady + "/45 份，中文字体映射 " + mp.Fonts + "/4，中文抽样可用 " + mp.CoveredFonts + "/4 " + hotfixTag + (mp.DynamicTooltip?"，已合入动态提示及天赋面板规则":"，提示框脚本未匹配，未合入动态规则")+"\r\n"+String.Join("\r\n",mp.FontReport);
+            "原生合入数据表 " + db2Ready + "/252 张、界面脚本 " + uiReady + "/45 份，中文字体映射 " + mp.Fonts + "/4，中文抽样可用 " + mp.CoveredFonts + "/4 " + hotfixTag + (mp.DynamicTooltip?"，已合入动态提示及天赋面板规则":"，提示框脚本未匹配，未合入动态规则")+"\r\n"+(mp.Login?"登录标签已适配":"登录标签未匹配，保留原版")+"，"+(mp.PluginChinese?"已加入插件简中兼容，实际效果取决于插件与加载顺序":"未启用插件简中兼容")+"\r\n"+String.Join("\r\n",mp.FontReport);
     }
 
     void InspectOnly() {
@@ -1235,7 +1299,7 @@ internal sealed partial class Installer {
 
                 var reserved=new HashSet<int>(native.Db2Tables.Select(t=>t.Fid));
                 reserved.UnionWith(native.UiScripts.Select(u=>u.Fid));
-                reserved.UnionWith(FontIds);
+                reserved.Add(LoginFile); reserved.UnionWith(FontIds);
                 // Only validated BLP2 content can enter the texture branch.
                 long optionalBytes=donorSum.ExactLocsByAssetIdx.Keys.Sum(i=>(long)native.DonorAssets[i].BlteSize+30)
                     +donorSum.CrossVersionRecordsByFid.Values.Sum(r=>(long)r.BlobSize+30)
@@ -1334,7 +1398,7 @@ internal sealed partial class Installer {
                 progress(66, "正在写入原生中文数据分卷…");
                 List<string> createdVolumes;
                 List<string> createdIndices;
-                using (var writer = new OverlayArchiveWriter(stageFull,verifiedLayout)) {
+                using (var writer = new OverlayArchiveWriter(stageFull,verifiedLayout,baseStore)) {
                     // Embedded textures already travel through encodingAdditions.
 
                     if (includedExact.Count > 0) {
@@ -1458,6 +1522,8 @@ internal sealed partial class Installer {
                 Need(CascHash.Sha256File(P(k))==commit.NewFiles[k],"提交后索引已变化："+k);
             Need(File.Exists(P(Mem)) ? CascHash.Sha256File(P(Mem))==origShmemSig : origShmemSig=="absent","索引缓存已变化。");
             Need(CascHash.Sha256File(P(Build)) == origBuildHash, "切换前 .build.info 发生变化。");
+            CheckGenerations(commit);
+            Need(CascHash.Sha256File(P(StageDir+Build))==commit.NewFiles[Build],"暂存构建指针已改变。");
             Atomic(Build, File.ReadAllBytes(P(StageDir + Build)), true);
 
             progress(93, "正在从游戏目录独立回读验证新索引与中文资源…");

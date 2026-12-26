@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 internal sealed partial class Installer {
-    public static readonly string[] Recoverable={Store,V54,V5510,V559,V558,V557,"OctoCN-Community556","OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
+    public static readonly string[] Recoverable={Store,V54,V5511,V5510,V559,V558,V557,"OctoCN-Community556","OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
     void SelectRecoveryStore(){
         var dirs=Recoverable.Where(d=>File.Exists(P(d+"/active.txt")) || File.Exists(P(d+"/pending.txt"))).ToArray();
         Need(dirs.Length<=1,"检测到多个版本的活动记录。为防止交叉还原，已停止写入。");
@@ -49,6 +49,7 @@ internal sealed partial class Installer {
         }
     }
     void ValidateBeforeSwitch(TransactionPlan plan,string info,string cache){
+        CheckGenerations(plan);
         CacheGuard.CheckLocks(P("Data/data"));
         Need(CascHash.Sha256File(P(Build))==info,"构建指针已改变。");
         Need(File.Exists(P(Mem)) ? cache==CascHash.Sha256File(P(Mem)) : cache=="absent","索引缓存已改变。");

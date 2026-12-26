@@ -820,7 +820,10 @@ internal sealed class OverlayArchiveWriter : IDisposable {
     public OverlayArchiveWriter(string stageDir,int previous) : this(stageDir,
         new VolumeLayout(CascHash.FromHex("d33c856b2c49ce1d9579879ed1000005"),Math.Max(90,previous))) {}
 #endif
-    public OverlayArchiveWriter(string stageDir,VolumeLayout verified) {
+    readonly CascStoreReader original;
+    readonly Dictionary<string,byte[]> written=new Dictionary<string,byte[]>(StringComparer.Ordinal);
+    public OverlayArchiveWriter(string stageDir,VolumeLayout verified,CascStoreReader source=null) {
+        original=source;
         this.stageDir=stageDir;
         layout=verified;
         this.currentVol=verified.Last;
@@ -845,6 +848,8 @@ internal sealed class OverlayArchiveWriter : IDisposable {
             long addr = ((long)currentVol << 30) + 30L * i;
             byte[] hdr = CascHash.ArchiveHeader(rev, 0, addr, 1);
             byte[] rev9 = CascHash.Slice(rev, 0, 9);
+            if(Entries.ContainsKey(CascHash.Hex(rev9)) || (original!=null && original.HasPrefix(rev9)))
+                throw new InvalidDataException("新增分段头索引冲突，已停止。");
             Entries[CascHash.Hex(rev9)] = Tuple.Create(rev9, addr, 30);
             currentStream.Write(hdr, 0, 30);
         }
@@ -852,7 +857,19 @@ internal sealed class OverlayArchiveWriter : IDisposable {
 
     public void Add(byte[] ekey16, byte[] blte) {
         string k9Hex = CascHash.Hex(CascHash.Slice(ekey16, 0, 9));
-        if (Entries.ContainsKey(k9Hex)) return;
+        if(Entries.ContainsKey(k9Hex)){
+            byte[] prior;
+            if(!written.TryGetValue(k9Hex,out prior) || !CascHash.BytesEqual(ekey16,prior))
+                throw new InvalidDataException("汉化资源索引前缀冲突，已停止。");
+            return;
+        }
+        IdxLocation old;
+        if(original!=null && original.TryGetLocation(CascHash.Slice(ekey16,0,9),out old)){
+            if(!CascHash.BytesEqual(original.ReadBlob(old,blte.Length),blte))
+                throw new InvalidDataException("新资源与原版同前缀但内容不同，已停止。");
+            return;
+        }
+        written.Add(k9Hex,(byte[])ekey16.Clone());
         if (currentStream == null || currentStream.Position + 30L + blte.Length >= 0x3ff00000L) {
             StartNextVolume();
         }
@@ -916,7 +933,8 @@ internal sealed class OverlayArchiveWriter : IDisposable {
             }
             foreach(var row in byBucket[b])
                 if(existing.Add(CascHash.Hex(CascHash.Slice(row,0,9))))finalRows.Add(row);
-            finalRows.Sort((x,y)=>CascHash.CompareBytes(x,0,y,0,18));
+            // Preserve the original precedence when two pre-existing keys share a prefix.
+            finalRows=finalRows.OrderBy(x=>x,Comparer<byte[]>.Create((x,y)=>CascHash.CompareBytes(x,0,y,0,9))).ToList();
             uint high=0, low=0;
             int bodyLen=checked(finalRows.Count*18);
             // Authoritative limit after all deduplicated keys, manifests and volume tags.

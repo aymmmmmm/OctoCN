@@ -111,17 +111,52 @@ internal sealed partial class Installer {
         }
         return null;
     }
-    static void MapFonts(CascStoreReader store, DynamicMergePlan mp,Dictionary<string,List<byte[]>> enc,bool emit){
+    // Read a real external TrueType font only for the user's own missing slots.
+    // Never write a loose font, load one in the OS, or follow a link.
+    static CascRecord PlayerFont(string path,bool emit){
+        try {
+            CheckTree(path);
+            var fi=new FileInfo(path);
+            if(!fi.Exists || fi.Length<512 || fi.Length>33554432)return null;
+            var raw=File.ReadAllBytes(path);
+            if(CascHash.ReadBE32(raw,0)!=65536 || FontProbe.Classify(raw)!=1)return null;
+            int count=CascHash.ReadBE16(raw,4);
+            if(count<8 || count>256 || 12+count*16>raw.Length)return null;
+            var tags=new HashSet<string>();
+            for(int i=12;i<12+16*count;i+=16){
+                var tag=Encoding.ASCII.GetString(raw,i,4);
+                long start=CascHash.ReadBE32(raw,i+8),len=CascHash.ReadBE32(raw,i+12);
+                if(!tags.Add(tag)||start<12+16*count||start+len>raw.Length||len<=0)return null;
+                if(tag=="head" && (len<54 || CascHash.ReadBE32(raw,(int)start+12)!=0x5f0f3cf5))return null;
+            }
+            if(!new[]{"cmap","head","loca","glyf","hhea","hmtx","maxp","name"}.All(tags.Contains))return null;
+            byte[] ck,ek;
+            byte[] blob=BlteCodec.Encode(raw,out ck,out ek);
+            if(!CascHash.BytesEqual(raw,BlteCodec.Decode(blob,ek,ck)))return null;
+            return new CascRecord{CKey=ck,EKey=ek,RawSize=raw.Length,Blob=emit?blob:null,cachedBlobSize=blob.Length,ExistingFont=true};
+        }catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
+        catch(InvalidOperationException){return null;}catch(InvalidDataException){return null;}
+    }
+    static void MapFonts(CascStoreReader store, DynamicMergePlan mp,Dictionary<string,List<byte[]>> enc,bool emit,int mode=0){
+        Need(mode>=0 && mode<=3,"未知字体策略。");
+        string folder=Path.Combine(store.RootDir,"_forever_","Fonts");
+        string playerName=null; CascRecord player=null;
+        if(mode==0){
+            foreach(string file in new[]{"FRIZQT__.TTF","ARIALN.TTF","MORPHEUS.TTF","SKURRI.TTF"}){
+                player=PlayerFont(Path.Combine(folder,file),emit);
+                if(player!=null){playerName=file;break;}
+            }
+        }
         int[] chinese={615974,615964,615970};
         var sources=new Dictionary<int,CascRecord>();
-        foreach(int source in chinese){
+        if(mode!=3 && player==null)foreach(int source in chinese){
             byte[] key;int status;
             if(!mp.LiveEnCKeyByFid.TryGetValue(source,out key))continue;
             var record=ReadFont(store,enc,key,emit,out status);
             if(record!=null && status==1)sources[source]=record;
         }
         Action<int,string,string,int> bind=(id,file,expected,preferred)=>{
-            var external=FontProbe.External(Path.Combine(store.RootDir,"_forever_","Fonts",file));
+            var external=FontProbe.External(Path.Combine(folder,file));
             string label=file+"  ";
             if(external!=null){
                 mp.FontReport.Add(label+external);
@@ -133,12 +168,19 @@ internal sealed partial class Installer {
                 mp.FontReport.Add(label+"英文分支缺少对应 ID，保留原版");return;
             }
             bool changed=CascHash.Hex(prior)!=expected;
-            if(changed){
+            if(changed || mode==1 || mode==3){
                 int status;
                 var target=ReadFont(store,enc,prior,false,out status);
                 if(target==null || status<0){mp.FontReport.Add(label+"内容变化且无法验证，保留原版");return;}
                 if(status==1){mp.CoveredFonts++;mp.FontReport.Add(label+"内置字体已含中文样本，直接沿用");return;}
                 if(status==2){mp.FontReport.Add(label+"内置字体仅覆盖部分样本，保留原版");return;}
+            }
+            if(mode==3){mp.FontReport.Add(label+"按选择保留原字体");return;}
+            if(player!=null){
+                mp.FontReport.Add(label+"空缺槽位使用玩家字体 "+playerName+" 的本地副本");
+                mp.Fonts++;mp.CoveredFonts++;
+                if(emit)mp.ChangedDb2AndAssets.Add(id,new CascRecord{OldCKey=prior,CKey=player.CKey,EKey=player.EKey,RawSize=player.RawSize,Blob=player.Blob,ExistingFont=true});
+                return;
             }
             int selected=sources.ContainsKey(preferred)?preferred:chinese.FirstOrDefault(k=>sources.ContainsKey(k));
             if(selected==0){mp.FontReport.Add(label+"未找到通过字形及资源校验的中文字体，保留原版");return;}

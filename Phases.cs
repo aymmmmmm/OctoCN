@@ -196,7 +196,7 @@ internal static class Phases {
         Assert(!File.Exists(legacyRoot+"/OctoCN-Community553/active.txt") &&
                Directory.GetFiles(legacyRoot+"/Data/data","*.idx").Length==16 &&
                File.ReadAllBytes(legacyRoot+"/Data/data/shmem")[272]==4,"legacy migration");
-        Console.WriteLine("5511 restored 553 control after simulated re-download");
+        Console.WriteLine("5512 restored 553 control after simulated re-download");
         var host=NativePayloadData.Parse(File.ReadAllBytes("payload.bin")).UiScripts.Single(u=>u.IsHost);
         var patched=LuaPatcher.Tooltip556(Encoding.UTF8.GetBytes(host.Hunks[0].CtxNew));
         Assert(patched!=null,"host route");
@@ -204,7 +204,7 @@ internal static class Phases {
         int end=lua.IndexOf("return cn8Tip(frame,line,x)\nend",StringComparison.Ordinal);
         Assert(end>0,"host end");
         File.WriteAllText("test-host.lua",lua.Substring(0,end)+"return cn8Tip(frame,line,x)\nend\nreturn cn51Tip",new UTF8Encoding(false));
-        string root=Make(args[0],1),info=root+"/.build.info",active=root+"/OctoCN-Community5511/active.txt",pending=active.Replace("active.txt","pending.txt");
+        string root=Make(args[0],1),info=root+"/.build.info",active=root+"/OctoCN-Community5512/active.txt",pending=active.Replace("active.txt","pending.txt");
         int fail=-1;
         var a=new Installer(root,Path.GetFullPath("fixture.pkg"),(n,s)=>{if(fail==n){fail=-1;throw new Exception("interrupt");}}){TextOnly=true,AllowNoDonor=true};
         var original=File.ReadAllBytes(info);

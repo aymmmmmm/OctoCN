@@ -85,12 +85,12 @@ internal sealed partial class Installer {
     }
     int ResetCount(string key){
         try {
-            var files=new[]{ResetDir(key),V5510+"/resets/"+key+"/",V559+"/resets/"+key+"/",V558+"/resets/"+key+"/",V557+"/resets/"+key+"/"}.Where(d=>Directory.Exists(P(d))).SelectMany(d=>Directory.GetFiles(P(d),"*.txt"));
+            var files=new[]{ResetDir(key),V5511+"/resets/"+key+"/",V5510+"/resets/"+key+"/",V559+"/resets/"+key+"/",V558+"/resets/"+key+"/",V557+"/resets/"+key+"/"}.Where(d=>Directory.Exists(P(d))).SelectMany(d=>Directory.GetFiles(P(d),"*.txt"));
             return files.Count(f=>Regex.IsMatch(Path.GetFileName(f),@"^[a-f0-9]{32}\.txt\z"));
         }catch(DirectoryNotFoundException){return 0;}
     }
     public bool RetryPaused(){
-        return (Directory.Exists(P(Store+"/resets")) || Directory.Exists(P(V5510+"/resets")) || Directory.Exists(P(V559+"/resets")) || Directory.Exists(P(V558+"/resets")) || Directory.Exists(P(V557+"/resets"))) && File.Exists(P(Build)) && ResetCount(CascStoreReader.ActiveBuildKey(Root))>=2;
+        return (Directory.Exists(P(Store+"/resets")) || Directory.Exists(P(V5511+"/resets")) || Directory.Exists(P(V5510+"/resets")) || Directory.Exists(P(V559+"/resets")) || Directory.Exists(P(V558+"/resets")) || Directory.Exists(P(V557+"/resets"))) && File.Exists(P(Build)) && ResetCount(CascStoreReader.ActiveBuildKey(Root))>=2;
     }
     const string Paused="同一构建已两次失去中文，暂停原生重装，避免反复下载。请使用「仅装提示」或等待新的官方资源构建。";
     void AllowNative(string key){
@@ -99,7 +99,7 @@ internal sealed partial class Installer {
         if(n==1)riskNote+="同构建已失效一次，本次为最后一次原生重试。\r\n";
     }
     string LostFiles(TransactionPlan plan){
-        if((storeDir!=Store && storeDir!=V5510 && storeDir!=V559 && storeDir!=V558) || HasPending || !plan.SameIndex || plan.BaseKey==null || MetadataOnlyTest)return "";
+        if((storeDir!=Store && storeDir!=V5511 && storeDir!=V5510 && storeDir!=V559 && storeDir!=V558) || HasPending || !plan.SameIndex || plan.BaseKey==null || MetadataOnlyTest)return "";
         var lost=new List<string>();
         foreach(var item in plan.NewFiles){
             var path=P(item.Key);
@@ -111,7 +111,7 @@ internal sealed partial class Installer {
         return String.Join("\n",lost);
     }
     string RecordLoss(TransactionPlan plan,string evidence){
-        if(evidence=="" || (storeDir!=Store && storeDir!=V5510 && storeDir!=V559 && storeDir!=V558) || HasPending || MetadataOnlyTest)return "";
+        if(evidence=="" || (storeDir!=Store && storeDir!=V5511 && storeDir!=V5510 && storeDir!=V559 && storeDir!=V558) || HasPending || MetadataOnlyTest)return "";
         var rel=ResetDir(plan.BaseKey)+transaction+".txt";
         if(!File.Exists(P(rel)))Atomic(rel,Encoding.UTF8.GetBytes(DateTime.UtcNow.ToString("o")+"\n"+evidence+"\n"+Components()),false);
         return ResetCount(plan.BaseKey)>=2 ? "\r\n"+Paused : "\r\n同构建首次失效，可再尝试一次原生安装。";
@@ -143,16 +143,109 @@ internal sealed partial class Installer {
             "原版分卷记录与备份索引不一致。请保留当前记录。");
         ValidateVolumes(ends);
     }
+    void CheckGenerations(TransactionPlan plan){
+        var current=plan.OrigFiles.Keys.Where(IsIndex).ToDictionary(k=>Path.GetFileName(k).Substring(0,2),
+            k=>Convert.ToUInt32(Path.GetFileName(k).Substring(2,8),16),StringComparer.OrdinalIgnoreCase);
+        Need(current.Count==16,"原始分桶不完整。");
+        foreach(string path in Directory.GetFiles(P("Data/data"),"*.idx")){
+            string name=Path.GetFileName(path);
+            uint gen;
+            Need(IsIndex("Data/data/"+name) && current.TryGetValue(name.Substring(0,2),out gen)
+                && Convert.ToUInt32(name.Substring(2,8),16)<=gen,"发现新的索引代号或未知索引，停止切换："+name);
+        }
+    }
     void CheckStage(TransactionPlan plan){
         foreach(var item in plan.NewFiles)
             Need(CascHash.Sha256File(P(StageDir+item.Key))==item.Value,"暂存文件已变化："+item.Key);
         var ends=new Dictionary<int,long>();
-        foreach(string rel in plan.NewFiles.Keys.Where(IsIndex))Inventory(File.ReadAllBytes(P(StageDir+rel)),ends);
+        var delta=new IndexDelta(plan.NewFiles.Keys.Where(IsVolume).Select(k=>int.Parse(Path.GetExtension(k).Substring(1))));
+        foreach(string rel in plan.NewFiles.Keys.Where(IsIndex)){
+            Need(plan.OrigFiles.ContainsKey(rel),"暂存索引代号与原始版本不一致。");
+            var old=File.ReadAllBytes(P(BackupDir+rel));
+            var next=File.ReadAllBytes(P(StageDir+rel));
+            delta.Compare(Convert.ToInt32(Path.GetFileName(rel).Substring(0,2),16),old,next,rel);
+            Inventory(next,ends);
+        }
+        delta.CheckVolumes(n=>P(StageDir+VolPath(n)));
         foreach(var entry in ends){
             string rel=VolPath(entry.Key);
             bool added=plan.NewFiles.ContainsKey(rel);
             Need(added || plan.Volumes.ContainsKey(rel),"暂存索引引用未验证的分卷："+rel);
             Need(new FileInfo(P((added?StageDir:"")+rel)).Length>=entry.Value,"暂存分卷长度异常："+rel);
+        }
+    }
+}
+
+// The candidate and its digest are produced together. Independently prove
+// that it is an additive merge, then account for every byte of each new volume.
+internal sealed class IndexDelta {
+    readonly Dictionary<int,SortedDictionary<int,byte[]>> added=new Dictionary<int,SortedDictionary<int,byte[]>>();
+    int seen;
+    internal IndexDelta(IEnumerable<int> volumes){
+        foreach(int v in volumes)added.Add(v,new SortedDictionary<int,byte[]>());
+        if(added.Count==0)throw new InvalidDataException("暂存分卷为空。");
+    }
+    internal void Compare(int b,byte[] src,byte[] dst,string name){
+        string err=Path.GetFileName(name)+" 暂存索引不符合只增不改要求：";
+        if(b<0 || b>=16 || (seen & (1<<b))!=0) throw new InvalidDataException(err+"分桶重复或越界。");
+        bool mode=IndexV7.Validate(src,b,name);
+        int n=BitConverter.ToInt32(src,32);
+        if(IndexV7.Validate(dst,b,name)!=mode || dst.Length!=src.Length || CascHash.CompareBytes(src,0,dst,0,32)!=0)
+            throw new InvalidDataException(err+"头部、长度或校验模式变化。");
+        int m=BitConverter.ToInt32(dst,32);
+        if(Kmt.HasUpdates(src,n) || Kmt.HasUpdates(dst,m))throw new InvalidDataException(err+"KMT 尾区非空。");
+        int p=40;
+        for(int q=40;q<40+m;q+=18){
+            int cmp=p<40+n ? CascHash.CompareBytes(src,p,dst,q,9) : 1;
+            if(cmp==0 && CascHash.CompareBytes(src,p,dst,q,18)==0){p+=18;continue;}
+            if(cmp<=0 || (q>40 && CascHash.CompareBytes(dst,q-18,dst,q,9)==0))
+                throw new InvalidDataException(err+"原始记录丢失、改变或新增键冲突。");
+            long address=0;
+            for(int k=9;k<14;k++)address=(address<<8)|dst[q+k];
+            int vol=(int)(address>>30),pos=(int)(address&0x3fffffff),len=BitConverter.ToInt32(dst,q+14);
+            SortedDictionary<int,byte[]> entries;
+            if(!added.TryGetValue(vol,out entries) || entries.ContainsKey(pos) ||
+                (len==30 ? pos!=30*b : pos<480) || (long)pos+len>(1L<<30))
+                throw new InvalidDataException(err+"新增指向错误或重叠的分卷位置。");
+            entries.Add(pos,CascHash.Slice(dst,q,18));
+        }
+        if(p!=40+n)throw new InvalidDataException(err+"缺失原始记录。");
+        seen|=1<<b;
+    }
+    internal int Count(){
+        if(seen!=65535)throw new InvalidDataException("缺少索引桶。");
+        int count=0;
+        foreach(var v in added){
+            long end=0;
+            foreach(var item in v.Value){
+                if(end!=item.Key)throw new InvalidDataException("新增分卷索引有断档或重叠：data."+v.Key);
+                end+=BitConverter.ToInt32(item.Value,14);
+                count++;
+            }
+            if(end<=480)throw new InvalidDataException("新增分卷缺少分段头或正文。");
+        }
+        return count;
+    }
+    internal void CheckVolumes(Func<int,string> path){
+        Count();
+        foreach(var v in added){
+            using(var f=new BinaryReader(new FileStream(path(v.Key),FileMode.Open,FileAccess.Read,FileShare.Read))){
+                long end=0;
+                foreach(var item in v.Value){
+                    int len=BitConverter.ToInt32(item.Value,14);
+                    end=(long)item.Key+len;
+                    f.BaseStream.Position=item.Key;
+                    byte[] header=f.ReadBytes(30);
+                    string error="暂存 data."+v.Key+" 偏移 "+item.Key+" 记录与索引不一致。";
+                    if(header.Length!=30 || end>f.BaseStream.Length)throw new InvalidDataException(error);
+                    byte[] key=CascHash.Slice(header,0,16);
+                    Array.Reverse(key);
+                    byte[] expected=CascHash.ArchiveHeader(key,len-30,((long)v.Key<<30)+item.Key,(ushort)(len==30?1:0));
+                    if(CascHash.CompareBytes(item.Value,0,key,0,9)!=0 || !CascHash.BytesEqual(header,expected) ||
+                        (len!=30 && (len<38 || f.ReadUInt32()!=0x45544c42)))throw new InvalidDataException(error);
+                }
+                if(end!=f.BaseStream.Length)throw new InvalidDataException("新增分卷存在未索引的数据：data."+v.Key);
+            }
         }
     }
 }

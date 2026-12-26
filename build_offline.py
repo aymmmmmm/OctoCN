@@ -52,13 +52,13 @@ try:
         if proc.returncode:print(proc.stdout.decode('utf8','replace')[-1700:]);print(proc.stderr.decode('utf8','replace')[:950])
         proc.check_returncode()
         return proc.stdout.decode('utf8').splitlines()
-    name='OctoCN-5.5.11-Preview-x64.exe'
+    name='OctoCN-OctoCN-5.5.12-Guard-x64.exe'
     stub=tmp/name
     subprocess.run([csc,'/nologo','/codepage:65001','/optimize+','/platform:x64','/resource:'+str(tmp/'Tooltip556.gz')+',Tooltip556.gz','/target:winexe','/out:'+str(stub),'/win32manifest:'+str(here/'app.manifest'),'/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',tmp/'Map.cs']+[here/n for n in sources],cwd=tmp,check=True)
     new=stub.read_bytes()+payload
     for marker in ('otco-dev0',str(Path.home()),'TextureCases.cs'):
         for encoding in ('utf-8','utf-16le'):check(marker.encode(encoding).lower() not in new.lower())
-    result.update(sources={n:sha((here/n).read_bytes()) for n in sources+['app.manifest','TextureCases.cs','Recovery.cs','Phases.cs','build_offline.py','Tooltip556.lua','test556.lua','compile_spells.py']},exe_sha256=sha(new))
+    result.update(sources={n:sha((here/n).read_bytes()) for n in sources+['app.manifest','TextureCases.cs','Recovery.cs','Phases.cs','build_offline.py','Tooltip556.lua','test556.lua','Display5512.lua','compile_spells.py']},exe_sha256=sha(new))
     (tmp/'fixture.pkg').write_bytes(new)
     previous=tmp/'native553'
     previous.mkdir()
@@ -105,7 +105,7 @@ try:
     print(result['phases'])
     result['tooltip']=subprocess.check_output(['lua',here/'test556.lua'],cwd=tmp).decode('utf8').strip()
     print(result['tooltip'])
-    check(result["tooltip"]=="tooltip cases passed 30")
+    check(result["tooltip"]=="tooltip cases passed 46")
     if '--fast' in __import__('sys').argv:raise SystemExit(0)
     result['textures']=run(here/'TextureCases.cs','TextureCases','images')
     print(result['textures'],flush=True)
@@ -161,15 +161,20 @@ try:
     check('rejected' in result['probes'][5])
     if '--check' in __import__('sys').argv: raise SystemExit(0)
     import io
-    readme="""OctoCN 5.5.11 简体中文测试版（Windows x64）
+    readme="""OctoCN 5.5.12 简体中文字体与插件兼容测试版（Windows x64）
+沿用 5.5.11 Guard 索引保护，使用 enUS 加载中文。升级时先还原旧版，不能直接覆盖或叠装。
+字体模式仅用于此次安装。默认在缺失槽位优先复用本地 FRIZQT__ / ARIALN / MORPHEUS / SKURRI 中通过检查的中文 TrueType 字体。会在本地中文分卷保存副本，不上传，不覆盖外置文件。字体文件改动后须还原再装。可选智能补全、内置字体或完全不处理。外置字体缺字、插件私有字体与其他字体路径不能保证显示。
+插件简中兼容可关闭。开启时只在游戏初始加载插件期间借用 AceLocale 的 GAME_LOCALE，登录时释放，不覆盖已有设置，不替换 GetLocale，不写插件、配置或存档。直接判断语言、过早或延后加载、缺少中文词库的插件仍可能是英文。部分任务与指南另有显示补译，跳过战斗和受保护窗口。更改选项需先还原再安装。
+动态文本按原词、ID、格式和当前界面类型匹配，保留等级与进度。聊天仅处理已识别的链接及指定系统消息模板。改版或无法验证时保留原文。登录界面单独验证锚点。
+提交前逐行核对原版索引、新增分卷和 KMT 保留区。检测到新一代索引时停止切换。
 本包已做离线合成回归，尚未实机验收。建议先用独立副本。
 1. 关闭游戏和 Octo 启动器。解压并运行本包 EXE，选择含 Data 和 _forever_ 的游戏根目录。
-   英文已能正常启动的报错玩家请先保留备份并运行只读检查，暂勿重新安装。此包仅供受控实机测试。
-   本版按桶预留 KMT 更新区。贴图超额保留原图，核心放不下则停止，不升代。\n   本版逐卷检查 16 个分段头。存在未索引的分卷时不会跨号安装。还原仅隔离可证明归属的历史残卷，文件保留在备份目录。\n2. 如有 5.4 或 5.5.0 至 5.5.10 活动记录，先在本工具点「还原英文」。请勿叠装或删除备份。
+   发现客户端损坏或更新未完成时请先停止安装。此包供受控实机测试。
+   本版按桶预留 KMT 更新区。贴图超额保留原图，核心放不下则停止，不升代。\n   本版逐卷检查 16 个分段头。存在未索引的分卷时不会跨号安装。还原仅隔离可证明归属的历史残卷，文件保留在备份目录。\n2. 如有 5.4 或 5.5.0 至 5.5.11（含 Guard）活动记录，先在本工具点「还原英文」。请勿叠装或删除备份。
    从 5.4 升级后若提示安装损坏，先用本版还原，再确认英文版能启动。若还原受阻或仍报错，停止叠装，保留备份并通过官方启动器校验。\n   5.4 仅按唯一可验证的备份恢复。旧配置、快捷方式与玩家自定义字体保留，不要使用旧启动入口。\n   旧版退出后即使已变回英文，也要先还原以清理旧记录。5.5.4 及更早版本无原分卷摘要，只核对核心资源。
-   5.5.11 安装和同版本还原时会读取索引引用的全部原版分卷计算 SHA-256，耗时取决于硬盘速度。
+   5.5.12 安装和同版本还原时会读取索引引用的全部原版分卷计算 SHA-256，耗时取决于硬盘速度。
    还原中发现文件损坏、缺失或新版本时保留记录。先完成官方校验，退出启动器后再重试。
-3. 5.5.11 备份并更新当前 16 个同名索引及 .build.info，另建中文分卷，不升代，不改索引缓存。
+3. 5.5.12 备份并更新当前 16 个同名索引及 .build.info，另建中文分卷，不升代，不改索引缓存。
    点「检查文件」再安装。默认只合入文字、界面和可用字体，保留原版贴图。
    可选战网贴图仅采用有英文原件依据、格式和长度校验通过的 BLP2。缺失及变动项保留原版。
 4. 关闭工具，从官方 Octo 启动器点 Play。工具不会启动游戏或改写 Config.wtf。
@@ -177,7 +182,7 @@ try:
    新构建和索引一致时可重装。检测到混合版本或下载残留时会停止，请完成官方更新及校验。
    若只恢复了原构建指针，请按提示先还原英文。不要手工复制上一阶段索引。
 6. 若重装中断，首次还原只撤销未完成事务。保留旧记录时请按提示再检查。
-   差异报告在 OctoCN-Community5511/backups/<本次编号>/changes.txt。
+   差异报告在 OctoCN-Community5512/backups/<本次编号>/changes.txt。
 7. 标准提示框按编号和完整英文描述匹配天赋、技能和光环，保留实际数值。定制界面可能不经过该入口。\n8. 新增内容、改写的词条或无法可靠识别的表可能保留英文。第三方插件仍可能识别为 enUS。
 9. 组件或 app.asar 摘要变化只表示文件改变，无法单凭摘要确定官方策略。找不到启动器时会标记未知。
    安装前预检并验证暂存数据，安装后再次回读。每次成功安装的环境记录见备份目录 environment.txt。
@@ -192,7 +197,7 @@ try:
         zf.writestr(name,new)
         zf.writestr('使用说明.txt',readme.encode('utf-8-sig'))
         zf.writestr('SHA256.txt',sha(new)+'  '+name)
-    dest=out/'OctoCN-5.5.11-KMT-PlayerTest.zip'
+    dest=out/'OctoCN-5.5.12-x64.zip'
     with zipfile.ZipFile(io.BytesIO(buf.getvalue())) as zf:
         check(zf.testzip() is None and zf.read(name)==new)
     with dest.open('xb') as f:f.write(buf.getvalue())
