@@ -167,7 +167,7 @@ internal sealed class NativePayloadData {
 }
 
 internal sealed partial class Installer {
-    public const string Store = "OctoCN-Community555", Manager = "OctoCN-555.exe";
+    public const string Store = "OctoCN-Community556", Manager = "OctoCN-556.exe";
     public const string Addon = "_forever_/Interface/AddOns/OctoCN53";
     const string Toc = "OctoCN53.toc", Lua = "Names.lua";
     const string Build = ".build.info", Mem = "Data/data/shmem", Wtf = "_forever_/WTF/Config.wtf";
@@ -176,7 +176,7 @@ internal sealed partial class Installer {
     string Pending {get{return storeDir+"/pending.txt";}}
     bool HasPending {get{return File.Exists(P(Pending));}}
     string Journal {get{return HasPending?Pending:State;}}
-    public static readonly string[] Links = { "还原英文5.5.5.cmd" };
+    public static readonly string[] Links = { "还原英文5.5.6.cmd" };
 
     static readonly string[] LegacyStores = {
         "OctoCN-Community41", "OctoCN-Community50", "OctoCN-Community501", "OctoCN-Community502",
@@ -184,7 +184,7 @@ internal sealed partial class Installer {
         "OctoCN-Community507", "OctoCN-Community508", "OctoCN-Community509", "OctoCN-Community510",
         "OctoCN-Community5100", "OctoCN-Community511", "OctoCN-Community512", "OctoCN-Community513",
         "OctoCN-Community514", "OctoCN-Community515", "OctoCN-Community516", "OctoCN-Community520",
-        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554"
+        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555"
     };
 
     static readonly Encoding Latin = Encoding.GetEncoding(28591);
@@ -293,7 +293,7 @@ internal sealed partial class Installer {
 
     byte[] ReadStubAndVerifyPayload(FileStream fs) {
         long stubLen = fs.Length - Map.PayloadSize;
-        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.5 安装包运行此操作。");
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.6 安装包运行此操作。");
         fs.Position = 0;
         byte[] stub = new byte[(int)stubLen];
         Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
@@ -361,7 +361,7 @@ internal sealed partial class Installer {
         foreach (string s in LegacyStores) {
             if (File.Exists(P(s + "/active.txt"))) {
                 string label = s.Replace("OctoCN-Community", "");
-                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.5。");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.6。");
             }
         }
     }
@@ -648,6 +648,7 @@ internal sealed partial class Installer {
         public readonly Dictionary<int, byte[]> LiveEnCKeyByFid = new Dictionary<int, byte[]>();
 
         public int Fonts;
+        public bool DynamicTooltip;
         public int ExactBaselineDb2Tables;
         public int HotfixMergedDb2Tables;
         public int UnchangedDonorDb2Tables;
@@ -953,9 +954,9 @@ internal sealed partial class Installer {
                     }
 
                     if(u.IsHost && lres.Outcome==LuaPatchOutcome.FullPatched){
-                        var improved=LuaPatcher.Tooltip554(lres.PatchedUtf8);
-                        if(improved!=null) lres.PatchedUtf8=improved;
-                        mp.Notes.Add(improved==null?"提示框结构变动，保留原提示":"已合入装备后缀及强化盾牌猛击说明");
+                        var improved=LuaPatcher.Tooltip556(lres.PatchedUtf8);
+                        if(improved!=null) { lres.PatchedUtf8=improved; mp.DynamicTooltip=true; }
+                        mp.Notes.Add(improved==null?"提示框结构变动，保留原提示":"已合入装备后缀、天赋、技能与光环描述规则");
                     }
                     if (encodeOutputs) {
                         byte[] outCk, outEk;
@@ -1061,7 +1062,7 @@ internal sealed partial class Installer {
                (mp.SkippedUiScripts > 0 ? "，跳过重写脚本 " + mp.SkippedUiScripts + " 份" : "") + "）")
             : "（保留原表 " + mp.PassthroughEnglishDb2Tables + " 张）";
         return "Octo " + baseStore.Version + " (分卷 000.." + baseStore.MaxArchiveNumber.ToString("D3") + ")：" +
-            "原生合入数据表 " + db2Ready + "/252 张、界面脚本 " + uiReady + "/45 份，中文字体映射 " + mp.Fonts + "/4 " + hotfixTag;
+            "原生合入数据表 " + db2Ready + "/252 张、界面脚本 " + uiReady + "/45 份，中文字体映射 " + mp.Fonts + "/4 " + hotfixTag + (mp.DynamicTooltip?"，已合入动态提示规则":"，提示框脚本未匹配，未合入动态规则");
     }
 
     void InspectOnly() {
@@ -1683,7 +1684,7 @@ internal sealed partial class Installer {
                 Atomic(Mem, File.ReadAllBytes(P(BackupDir + Mem)), true);
                 Need(CascHash.Sha256File(P(Mem)) == plan.CacheSig, "恢复 shmem 校验失败。");
             }
-
+    
             progress(55,"正在回读英文构建并核对分卷引用…");
             Idle();CheckNoDownloads();
             GuardRestoreIndexes(plan);

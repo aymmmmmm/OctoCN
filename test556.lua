@@ -18,7 +18,7 @@ check(0,4562,"Severing Axe 野熊之",nil,true)
 check(0,4562,"野熊之斩首之斧")
 local function test(k,id,c,p,w)
     local x="Reduces the cooldown of Shield Slam by "..c.." sec., and using this ability will also grant you an extra "..p.."% chance to block the next attack within "..w.." sec."
-    local y="盾牌猛击的冷却时间缩短"..c.."秒。使用盾牌猛击后，在"..w.."秒内格挡下一次攻击的几率额外提高"..p.."%。"
+    local y="盾牌猛击的冷却时间减少"..c.."秒，使用盾牌猛击会使你有"..p.."%几率在"..w.."秒内格挡下一次攻击。"
     check(k,id,x,y,true)
     check(k,id,x:gsub("sec%.,","sec,"),y,true)
     check(k,id,x:gsub("sec%.,","sec."),y,true)

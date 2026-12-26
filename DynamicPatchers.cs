@@ -506,7 +506,7 @@ internal sealed class LuaPatchResult {
 internal static class LuaPatcher {
     static readonly Encoding Utf8NoBom = new UTF8Encoding(false, true);
 
-    internal static byte[] Tooltip554(byte[] patched) {
+    internal static byte[] Tooltip556(byte[] patched) {
         string text=Utf8NoBom.GetString(patched);
         const string marker="local function cn51Tip(frame,line,x)";
         const string route="    local localized=cn511Line(data,line,x)";
@@ -514,9 +514,10 @@ internal static class LuaPatcher {
         if(pos<0 || pos!=text.LastIndexOf(marker,StringComparison.Ordinal))return null;
         int call=text.IndexOf(route,pos,StringComparison.Ordinal);
         if(call<0 || call!=text.LastIndexOf(route,StringComparison.Ordinal))return null;
-        using(var input=typeof(LuaPatcher).Assembly.GetManifestResourceStream("Tooltip554.lua"))
-        using(var reader=new StreamReader(input,Utf8NoBom,true)){
-            text=text.Insert(call,"    local translated=cn554Line(data,line,x)\n    if translated~=x then return translated end\n");
+        using(var input=typeof(LuaPatcher).Assembly.GetManifestResourceStream("Tooltip556.gz"))
+        using(var uncompressed=new System.IO.Compression.GZipStream(input,System.IO.Compression.CompressionMode.Decompress))
+        using(var reader=new StreamReader(uncompressed,Utf8NoBom,true)){
+            text=text.Insert(call,"    local translated=cn556Line(data,line,x)\n    if translated~=x then return translated end\n");
             return Utf8NoBom.GetBytes(text.Insert(pos,reader.ReadToEnd()+"\n"));
         }
     }
