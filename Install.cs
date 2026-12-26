@@ -167,7 +167,7 @@ internal sealed class NativePayloadData {
 }
 
 internal sealed partial class Installer {
-    public const string Store = "OctoCN-Community553", Manager = "OctoCN-553.exe";
+    public const string Store = "OctoCN-Community554", Manager = "OctoCN-554.exe";
     public const string Addon = "_forever_/Interface/AddOns/OctoCN53";
     const string Toc = "OctoCN53.toc", Lua = "Names.lua";
     const string Build = ".build.info", Mem = "Data/data/shmem", Wtf = "_forever_/WTF/Config.wtf";
@@ -176,7 +176,7 @@ internal sealed partial class Installer {
     string Pending {get{return storeDir+"/pending.txt";}}
     bool HasPending {get{return File.Exists(P(Pending));}}
     string Journal {get{return HasPending?Pending:State;}}
-    public static readonly string[] Links = { "还原英文5.5.3.cmd" };
+    public static readonly string[] Links = { "还原英文5.5.4.cmd" };
 
     static readonly string[] LegacyStores = {
         "OctoCN-Community41", "OctoCN-Community50", "OctoCN-Community501", "OctoCN-Community502",
@@ -184,7 +184,7 @@ internal sealed partial class Installer {
         "OctoCN-Community507", "OctoCN-Community508", "OctoCN-Community509", "OctoCN-Community510",
         "OctoCN-Community5100", "OctoCN-Community511", "OctoCN-Community512", "OctoCN-Community513",
         "OctoCN-Community514", "OctoCN-Community515", "OctoCN-Community516", "OctoCN-Community520",
-        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552"
+        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553"
     };
 
     static readonly Encoding Latin = Encoding.GetEncoding(28591);
@@ -293,7 +293,7 @@ internal sealed partial class Installer {
 
     byte[] ReadStubAndVerifyPayload(FileStream fs) {
         long stubLen = fs.Length - Map.PayloadSize;
-        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.3 安装包运行此操作。");
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.4 安装包运行此操作。");
         fs.Position = 0;
         byte[] stub = new byte[(int)stubLen];
         Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
@@ -361,7 +361,7 @@ internal sealed partial class Installer {
         foreach (string s in LegacyStores) {
             if (File.Exists(P(s + "/active.txt"))) {
                 string label = s.Replace("OctoCN-Community", "");
-                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.3。");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.4。");
             }
         }
     }
@@ -952,6 +952,11 @@ internal sealed partial class Installer {
                         mp.HotfixPatchedUiScripts++;
                     }
 
+                    if(u.IsHost && lres.Outcome==LuaPatchOutcome.FullPatched){
+                        var improved=LuaPatcher.Tooltip554(lres.PatchedUtf8);
+                        if(improved!=null) lres.PatchedUtf8=improved;
+                        mp.Notes.Add(improved==null?"提示框结构变动，保留原提示":"已合入装备后缀及强化盾牌猛击说明");
+                    }
                     if (encodeOutputs) {
                         byte[] outCk, outEk;
                         byte[] outBlte = BlteCodec.Encode(lres.PatchedUtf8, out outCk, out outEk);
@@ -974,18 +979,6 @@ internal sealed partial class Installer {
             mp.IncompatReason = ex.Message;
             return mp;
         }
-    }
-
-    static byte[] PatchShmem(byte[] data, uint[] oldGens, uint[] newGens) {
-        Need(data.Length >= 336 && BitConverter.ToUInt32(data, 0) == 5, "本地 shmem 缓存结构版本不受支持。");
-        byte[] copy = (byte[])data.Clone();
-        for (int i = 0; i < 16; i++) {
-            int off = 272 + i * 4;
-            uint cur = BitConverter.ToUInt32(copy, off);
-            Need(cur == oldGens[i], "安装期间游戏索引代数发生变化，已中止。");
-            Buffer.BlockCopy(BitConverter.GetBytes(newGens[i]), 0, copy, off, 4);
-        }
-        return copy;
     }
 
     static byte[] BuildUpdatedBuildConfig(CascStoreReader baseStore, Dictionary<string, CascRecord> manifests, out string newBuildKey) {
@@ -1014,15 +1007,24 @@ internal sealed partial class Installer {
     }
 
     static byte[] BuildUpdatedBuildInfo(CascStoreReader baseStore, string newBuildKey) {
-        bool crlf = baseStore.BuildInfoText.Contains("\r\n");
-        string sep = crlf ? "\r\n" : "\n";
-        string[] lines = baseStore.BuildInfoText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
-        var cols = lines[0].Split('|').Select(s => s.Split('!')[0]).ToList();
-        int iBuild = cols.IndexOf("Build Key");
-        var f = lines[baseStore.ActiveLineIndex].Split('|');
-        f[iBuild] = newBuildKey;
-        lines[baseStore.ActiveLineIndex] = string.Join("|", f);
-        return Encoding.UTF8.GetBytes(string.Join(sep, lines));
+        // Edit only the active row's ASCII build key. Keep BOM, all newline
+        // styles, other products, and every non-key byte exactly as received.
+        var bytes=File.ReadAllBytes(Path.Combine(baseStore.RootDir,Build));
+        int col=Array.FindIndex(baseStore.BuildInfoText.Split('\n')[0].Split('|'),x=>x.Split('!')[0]=="Build Key");
+        int pos=0;
+        for(int i=0;i<baseStore.ActiveLineIndex;i++){
+            pos=Array.IndexOf(bytes,(byte)10,pos)+1;
+            Need(pos>0,"无法定位当前构建。");
+        }
+        for(int i=0;i<col;i++){
+            pos=Array.IndexOf(bytes,(byte)'|',pos)+1;
+            Need(pos>0,"无法定位构建字段。");
+        }
+        Need(col>=0 && pos+32<=bytes.Length && newBuildKey.Length==32 &&
+            String.Equals(Encoding.ASCII.GetString(bytes,pos,32),baseStore.BuildKey,StringComparison.OrdinalIgnoreCase)
+            && (pos+32==bytes.Length || "|\r\n".IndexOf((char)bytes[pos+32])>=0),"构建字段发生变化。");
+        Encoding.ASCII.GetBytes(newBuildKey).CopyTo(bytes,pos);
+        return bytes;
     }
 
     static byte[] MakeCmdLink(string op) {
@@ -1078,7 +1080,7 @@ internal sealed partial class Installer {
             ReadPayloadSections(fs, true, out compatNames, out native);
 
             using (var baseStore = new CascStoreReader(Root, false)) {
-                if(superseded) {PrepareUpgrade();VerifySnapshot(baseStore,upgrade);}
+                if(superseded) VerifySnapshot(baseStore,upgrade);
                 CheckBaseIndexes(baseStore);
                 progress(10, "正在预演本机 252 张数据表与 45 份界面脚本动态合入…");
                 var mp = BuildDynamicMergePlan(baseStore, native, false);
@@ -1096,14 +1098,16 @@ internal sealed partial class Installer {
                            "，实际挂载数在安装后显示")
                         : "未选战网目录（将使用内置中文数据表与界面词库，贴图保留英文原图）");
 
-                if (superseded) {
-                    Result = "检测到官方启动器已热更游戏，可直接基于最新客户端重新合入【原生简体中文】。\r\n" + octoLine + "\r\n" + donorLine;
+                if (superseded && !mp.ContainerSupported) {
+                    Result="检测到新构建，当前资源不支持重装，已保留原记录。\r\n"+octoLine;
+                } else if (superseded) {
+                    Result = "检测到新构建，合入预检通过。索引容量将在暂存阶段核对。\r\n" + octoLine + "\r\n" + donorLine;
                 } else if (Partial) {
                     CheckAddonIntact();
                     Result = "当前已安装兼容提示插件，可直接升级为【原生简体中文】。\r\n" + octoLine + "\r\n" + donorLine;
                 } else {
                     Result = (mp.ContainerSupported
-                        ? "检查通过：可安装【原生简体中文】（热更自适应，未匹配内容保留英文）。"
+                        ? "中文合入预检通过。索引容量将在暂存阶段核对，空间不足时停止安装。"
                         : "检查完成：底层容器版本变化，将安装兼容中文提示插件。") +
                         "\r\n" + octoLine + "\r\n" + donorLine;
                 }
@@ -1200,6 +1204,7 @@ internal sealed partial class Installer {
             }
             planLines.Add("CACHE|" + origShmemSig);
             planLines.Add("BASEKEY|"+baseStore.BuildKey);
+            planLines.Add("SAMEINDEX|1");
             if(priorAddonPresent) planLines.Add("PRIORADDON|1");
             for (int b = 0; b < 16; b++) planLines.Add("OLDGEN|" + b + "|" + oldGens[b]);
 
@@ -1341,7 +1346,7 @@ internal sealed partial class Installer {
                     encRec.Blob = null;
                     writer.Finish();
                     createdVolumes = new List<string>(writer.CreatedVolumeRelPaths);
-                    progress(80, "正在生成本机新一代 .idx 索引与构建配置…");
+                    progress(80, "正在生成同代索引与构建配置…");
                     createdIndices = OverlayArchiveWriter.BuildIndices(writer.Entries, baseStore, stageFull, out newGens);
                 }
 
@@ -1379,7 +1384,7 @@ internal sealed partial class Installer {
 
                 planLines.Add("PATCHKEY|"+newBuildKey);
                 foreach (string rel in managedRelPaths) {
-                    if (rel != Build) Need(!File.Exists(P(rel)) && !Directory.Exists(P(rel)), "目标文件冲突，已停止: " + rel);
+                    if (rel != Build && !IsIndex(rel)) Need(!File.Exists(P(rel)) && !Directory.Exists(P(rel)), "目标文件冲突，已停止: " + rel);
                     string h = CascHash.Sha256File(Path.Combine(stageFull, rel.Replace('/', '\\')));
                     newFilesHashes[rel] = h;
                     planLines.Add("NEW|" + rel + "|" + h);
@@ -1412,18 +1417,28 @@ internal sealed partial class Installer {
             WriteEntrypoints(stub, true);
             SaveState("installing");
 
+            var commit=LoadPlan();
             foreach (var kv in newFilesHashes) {
-                if (kv.Key == Build) continue;
-                string dst = P(kv.Key);
+                if (kv.Key == Build || IsIndex(kv.Key)) continue;
+                string dst=P(kv.Key);
                 Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                File.Move(P(StageDir + kv.Key), dst);
+                File.Move(P(StageDir+kv.Key),dst);
             }
             Idle();
             CheckNoDownloads();
-            ValidateBeforeSwitch(LoadPlan(),origBuildHash,origShmemSig);
-            if (origShmemSig != "absent") {
-                Atomic(Mem, PatchShmem(File.ReadAllBytes(P(BackupDir + Mem)), oldGens, newGens), true);
+            ValidateBeforeSwitch(commit,origBuildHash,origShmemSig);
+            int switched=0;
+            foreach(var k in commit.OrigFiles.Keys.Where(IsIndex)){
+                Need(CascHash.Sha256File(P(k))==commit.OrigFiles[k] && CascHash.Sha256File(P(StageDir+k))==commit.NewFiles[k],
+                    "索引切换前内容已变化："+k);
+                File.Replace(P(StageDir+k),P(k),null);
+                switched++;
+                progress(87+switched/4,"正在提交同代索引 "+switched+"/16");
             }
+            Idle(); CheckNoDownloads();
+            foreach(var k in commit.OrigFiles.Keys.Where(IsIndex))
+                Need(CascHash.Sha256File(P(k))==commit.NewFiles[k],"提交后索引已变化："+k);
+            Need(File.Exists(P(Mem)) ? CascHash.Sha256File(P(Mem))==origShmemSig : origShmemSig=="absent","索引缓存已变化。");
             Need(CascHash.Sha256File(P(Build)) == origBuildHash, "切换前 .build.info 发生变化。");
             Atomic(Build, File.ReadAllBytes(P(StageDir + Build)), true);
 
@@ -1465,7 +1480,7 @@ internal sealed partial class Installer {
         public readonly Dictionary<string, string> OrigFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, string> NewFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public string BaseKey, PatchKey;
-        public bool PriorAddon;
+        public bool PriorAddon, SameIndex;
         public readonly List<string> Checks=new List<string>();
         public string CacheSig = "absent";
         public readonly uint[] NewGens = new uint[16];
@@ -1481,6 +1496,7 @@ internal sealed partial class Installer {
             else if (f[0] == "NEW" && f.Length == 3) plan.NewFiles[f[1]] = f[2];
             else if (f[0] == "BASEKEY" && f.Length==2) plan.BaseKey=f[1];
             else if(f[0]=="PATCHKEY" && f.Length==2) plan.PatchKey=f[1];
+            else if(line=="SAMEINDEX|1") plan.SameIndex=true;
             else if(f[0]=="PRIORADDON") plan.PriorAddon=true;
             else if(f[0]=="RESOURCE") plan.Checks.Add(line);
             else if (f[0] == "CACHE" && f.Length == 2) plan.CacheSig = f[1];
@@ -1492,7 +1508,11 @@ internal sealed partial class Installer {
                 Regex.IsMatch(item.Key,@"^Data/config/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{32}\z")) &&
                 Regex.IsMatch(item.Value,@"^[0-9a-f]{64}\z"),"事务路径或摘要异常，已停止。");
         }
-        Need(!plan.NewFiles.Keys.Any(k=>k!=Build && plan.OrigFiles.ContainsKey(k)),"还原路径冲突。");
+        Need(!plan.NewFiles.Keys.Any(k=>k!=Build && !(plan.SameIndex && IsIndex(k)) && plan.OrigFiles.ContainsKey(k)),"还原路径冲突。");
+        if(plan.SameIndex && plan.NewFiles.Count>0)
+            Need(plan.NewFiles.ContainsKey(Build) && plan.OrigFiles.Keys.Count(IsIndex)==16 &&
+                plan.NewFiles.Keys.Count(IsIndex)==16 && plan.OrigFiles.Keys.All(plan.NewFiles.ContainsKey),
+                "同代索引还原记录不完整。");
         return plan;
     }
 
@@ -1558,6 +1578,7 @@ internal sealed partial class Installer {
 #endif
         var plan=LoadPlan();
         using (var live = new CascStoreReader(staged??Root,false,staged==null?null:Root)) {
+            if(plan.SameIndex && staged==null)CheckBaseIndexes(live);
             if(plan.PatchKey!=null) {
                 Need(live.BuildKey==plan.PatchKey,"中文构建指针不一致。");
                 for(int b=0;b<16;b++)Need(live.ActiveIdxGenerations[b]==plan.NewGens[b],"活动索引已变化，请检查官方更新。");
@@ -1589,7 +1610,7 @@ internal sealed partial class Installer {
         progress(35, "正在核对已安装的原生中文分卷与索引…");
         foreach (var kv in plan.NewFiles) {
             Need(File.Exists(P(kv.Key)) && CascHash.Sha256File(P(kv.Key)) == kv.Value,
-                "已安装的中文资源文件发生变化（可能启动器执行了更新），请直接点击重装中文或还原英文。\n" + kv.Key);
+                "已安装的中文资源文件发生变化（可能启动器执行了更新），请先点击还原英文，再重新安装。\n" + kv.Key);
         }
         VerifyInstalledCascReadback();
 
@@ -1631,7 +1652,10 @@ internal sealed partial class Installer {
             foreach (var item in plan.NewFiles.Concat(plan.OrigFiles)) {
                 if (item.Key==Build) continue;
                 string path=P(item.Key);
-                Need(!File.Exists(path) || CascHash.Sha256File(path)==item.Value,
+                if(!File.Exists(path))continue;
+                string actual=CascHash.Sha256File(path);
+                Need(actual==item.Value || (plan.SameIndex && IsIndex(item.Key) &&
+                    (actual==plan.OrigFiles[item.Key] || actual==plan.NewFiles[item.Key])),
                     "资源或索引内容已被外部替换，已停止还原以保护新文件。请完成启动器更新并校验游戏文件。");
             }
         }
@@ -1649,25 +1673,25 @@ internal sealed partial class Installer {
             if (!kv.Key.EndsWith(".idx", StringComparison.OrdinalIgnoreCase)) continue;
             string p = P(kv.Key);
             if (File.Exists(p) && CascHash.Sha256File(p) == kv.Value) continue;
-            if (File.Exists(p)) Atomic(savedDir + kv.Key, File.ReadAllBytes(p), false);
+            if(File.Exists(p)) Need(plan.SameIndex && CascHash.Sha256File(p)==plan.NewFiles[kv.Key],"还原时索引已变化，已停止。");
             Atomic(kv.Key, File.ReadAllBytes(P(BackupDir + kv.Key)), true);
         }
 
-        if (File.Exists(P(Mem))) {
+        if (!plan.SameIndex && File.Exists(P(Mem))) {
             string curMem = CascHash.Sha256File(P(Mem));
             if (curMem != plan.CacheSig) {
                 Atomic(savedDir + Mem, File.ReadAllBytes(P(Mem)), false);
                 if (plan.CacheSig == "absent") File.Delete(P(Mem));
             }
         }
-        if (plan.CacheSig != "absent") {
+        if (!plan.SameIndex && plan.CacheSig != "absent") {
             Atomic(Mem, File.ReadAllBytes(P(BackupDir + Mem)), true);
             Need(CascHash.Sha256File(P(Mem)) == plan.CacheSig, "恢复 shmem 校验失败。");
         }
 
-        progress(55, "正在移除本补丁新增的中文分卷与派生索引…");
+        progress(55, "正在移除本补丁新增的资源文件…");
         foreach (var kv in plan.NewFiles) {
-            if (kv.Key == Build) continue;
+            if (kv.Key == Build || (plan.SameIndex && IsIndex(kv.Key))) continue;
             string p = P(kv.Key);
             if (!File.Exists(p)) continue;
             if (CascHash.Sha256File(p) == kv.Value) {

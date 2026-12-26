@@ -13,7 +13,7 @@ def check(ok):
 sources=['CascEngine.cs','CascBuilders.cs','Install.cs','DynamicPatchers.cs','Window.cs']
 sources+=['Updates.cs','Resources.cs','Schema.cs','Difference.cs']
 z=old/receipt['zip_name']
-if not z.is_file():raise SystemExit(f"Missing private input: {z}. See README.md")
+if not z.is_file():raise SystemExit(f'Missing private input: {z}. See README.md')
 check(sha(z.read_bytes())==receipt['zip_sha256'])
 with zipfile.ZipFile(z) as archive:
     check(archive.testzip() is None)
@@ -36,25 +36,70 @@ try:
     (tmp/'Map.cs').write_text('internal static class Map { public const long PayloadSize=%dL; public const string PayloadSha256="%s",CompatNamesSha256="%s"; }'%(len(payload),sha(payload),meta['compat_names_sha256']))
     csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     (tmp/'Test.cs').write_text('internal class Test {public static bool SyntheticRecoveryMode=false,ForceBusy=false,LowSpace=false;public static string ReadOnlyBaseDataDir=null;}')
-    def run(file,entry,sub):
+    def run(file,entry,sub,source_dir=here):
         target=tmp/(entry+'.exe')
-        cmd=[csc,'/nologo','/codepage:65001','/optimize+','/platform:x64','/define:TEST','/main:'+entry,'/out:'+str(target),'/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',tmp/'Map.cs',tmp/'Test.cs',file]+[here/n for n in sources]
+        cmd=[csc,'/nologo','/codepage:65001','/optimize+','/platform:x64','/resource:'+str(here/'Tooltip554.lua')+',Tooltip554.lua','/define:TEST','/main:'+entry,'/out:'+str(target),'/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',tmp/'Map.cs',tmp/'Test.cs',file]+[source_dir/n for n in sources]
         subprocess.run(cmd,cwd=tmp,check=True)
         path=tmp/sub/'cases'
         proc=subprocess.run([target,path],cwd=tmp,creationflags=subprocess.CREATE_NO_WINDOW,capture_output=True)
-        if proc.returncode:print(proc.stdout.decode('utf8','replace')[-780:]);print(proc.stderr.decode('utf8','replace')[:950])
+        if proc.returncode:print(proc.stdout.decode('utf8','replace')[-1700:]);print(proc.stderr.decode('utf8','replace')[:950])
         proc.check_returncode()
         return proc.stdout.decode('utf8').splitlines()
-    name='OctoCN-5.5.3-Preview-x64.exe'
+    name='OctoCN-5.5.4-Preview-x64.exe'
     stub=tmp/name
-    subprocess.run([csc,'/nologo','/codepage:65001','/optimize+','/platform:x64','/target:winexe','/out:'+str(stub),'/win32manifest:'+str(here/'app.manifest'),'/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',tmp/'Map.cs']+[here/n for n in sources],cwd=tmp,check=True)
+    subprocess.run([csc,'/nologo','/codepage:65001','/optimize+','/platform:x64','/resource:'+str(here/'Tooltip554.lua')+',Tooltip554.lua','/target:winexe','/out:'+str(stub),'/win32manifest:'+str(here/'app.manifest'),'/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',tmp/'Map.cs']+[here/n for n in sources],cwd=tmp,check=True)
     new=stub.read_bytes()+payload
     for marker in ('otco-dev0',str(Path.home()),'TextureCases.cs'):
         for encoding in ('utf-8','utf-16le'):check(marker.encode(encoding).lower() not in new.lower())
-    result.update(sources={n:sha((here/n).read_bytes()) for n in sources+['app.manifest','TextureCases.cs','Recovery.cs','Phases.cs','build_offline.py']},exe_sha256=sha(new))
+    result.update(sources={n:sha((here/n).read_bytes()) for n in sources+['app.manifest','TextureCases.cs','Recovery.cs','Phases.cs','build_offline.py','Tooltip554.lua','test554.lua']},exe_sha256=sha(new))
     (tmp/'fixture.pkg').write_bytes(new)
+    # Build the old-index control from the pinned, tracked 5.5.3 sources.
+    previous=tmp/'native553'
+    previous.mkdir()
+    baseline='8fdae49e7fce376de3d3913557c633c9d1b075c0'
+    for src in sources:
+        if src!='RestoreGuard.cs':
+            (previous/src).write_bytes(subprocess.check_output(['git','show',baseline+':'+src],cwd=here))
+    fixture=(here/'Phases.cs').read_text(encoding='utf8').split('    static void Reject(')[0].replace('class Phases','class LegacyProbe')
+    fixture+=r"""
+    public static void Main(string[] args){
+        Console.OutputEncoding=new UTF8Encoding(false);
+        try{
+            string root=Make(args[0],1), dir=root+"/Data/data/",info=root+"/.build.info";
+            File.WriteAllText(info,File.ReadAllText(info),new UTF8Encoding(false));
+            var before=File.ReadAllBytes(info);
+            var indexes=Directory.GetFiles(dir,"*.idx").ToDictionary(f=>f,File.ReadAllBytes);
+            byte[] cache=new byte[336];cache[0]=5;
+            for(int i=0;i<16;i++)cache[272+4*i]=4;
+            File.WriteAllBytes(dir+"shmem",cache);
+            var app=new Installer(root,Path.GetFullPath("fixture.pkg"),null){TextOnly=true};
+            app.Run("auto");app.VerifyLive();
+            Assert(new FileInfo(info).Length==before.Length,"metadata length");
+            Assert(Directory.GetFiles(dir,"*.idx").Length==32 && indexes.All(e=>File.ReadAllBytes(e.Key).SequenceEqual(e.Value)),"553 base inventory");
+            var active=File.ReadAllBytes(dir+"shmem");
+            foreach(var pair in indexes) {
+                int b=Convert.ToInt32(Path.GetFileName(pair.Key).Substring(0,2),16);
+                Assert(BitConverter.ToInt32(active,272+b*4)==5,"generation");
+                // Explicit fault injection, not an observation of the game.
+                File.Delete(pair.Key);
+            }
+            Assert(indexes.Keys.Count(k=>!File.Exists(k))==16,"selection");
+            foreach(var pair in indexes)File.WriteAllBytes(pair.Key,pair.Value);
+            File.WriteAllBytes(info,before);
+            Assert(app.IsSupersededByLauncherUpdate(),"reset");
+            Console.WriteLine("553 control: original indexes intact after install; simulated stale generation purge selects 16; simulated shared-piece overwrite resets build");
+        }catch(Exception e){Console.WriteLine(e.Message);Environment.ExitCode=1;}
+    }
+}
+"""
+    (tmp/'LegacyProbe.cs').write_text(fixture,encoding='utf8')
+    result['control']=run(tmp/'LegacyProbe.cs','LegacyProbe','control',previous)
+    print(result['control'])
     result['phases']=run(here/'Phases.cs','Phases','phases')
     print(result['phases'])
+    result['tooltip']=subprocess.check_output(['lua',here/'test554.lua'],cwd=tmp).decode('utf8').strip()
+    print(result['tooltip'])
+    check(result["tooltip"]=="tooltip cases passed 30")
     if '--fast' in __import__('sys').argv:raise SystemExit(0)
     result['textures']=run(here/'TextureCases.cs','TextureCases','images')
     print(result['textures'],flush=True)
@@ -110,19 +155,21 @@ try:
     check('rejected' in result['probes'][5])
     if '--check' in __import__('sys').argv: raise SystemExit(0)
     import io
-    readme="""OctoCN 5.5.3 简体中文测试版（Windows x64）
+    readme="""OctoCN 5.5.4 简体中文测试版（Windows x64）
 本包已做离线合成回归，尚未实机验收。建议先用独立副本。
 1. 关闭游戏和 Octo 启动器。解压并运行本包 EXE，选择含 Data 和 _forever_ 的游戏根目录。
-2. 如有 5.5.0、5.5.1 或 5.5.2 活动记录，先在本工具点「还原英文」。请勿叠装或删除备份。
-3. 点「检查文件」再安装。默认只合入文字、界面和可用字体，保留原版贴图。
+2. 如有 5.5.0 至 5.5.3 活动记录，先在本工具点「还原英文」。请勿叠装或删除备份。
+   5.5.3 退出后如果已变回英文，也要先还原以清理旧记录。
+3. 5.5.4 备份并更新当前 16 个同名索引及 .build.info，另建中文分卷，不升代，不改索引缓存。
+   点「检查文件」再安装。默认只合入文字、界面和可用字体，保留原版贴图。
    可选战网贴图仅采用有英文原件依据、格式和长度校验通过的 BLP2。缺失及变动项保留原版。
 4. 关闭工具，从官方 Octo 启动器点 Play。工具不会启动游戏或改写 Config.wtf。
-5. 大版本更新前建议先还原英文。更新完成后重新检查并安装。已经更新时请用本工具检查，
+5. 官方更新前请先还原英文。更新完成后重新检查并安装。已经更新时请用本工具检查，
    新构建和索引一致时可重装。检测到混合版本或下载残留时会停止，请完成官方更新及校验。
    若只恢复了原构建指针，请按提示先还原英文。不要手工复制上一阶段索引。
 6. 若重装中断，首次还原只撤销未完成事务。保留旧记录时请按提示再检查。
-   差异报告在 OctoCN-Community553/backups/<本次编号>/changes.txt。
-7. 新增内容、改写的词条或无法可靠识别的表可能保留英文。第三方插件仍可能识别为 enUS。
+   差异报告在 OctoCN-Community554/backups/<本次编号>/changes.txt。
+7. 修复标准提示框中带野熊等后缀的物品名与强化盾牌猛击的动态说明。定制界面可能不经过该入口。\n8. 新增内容、改写的词条或无法可靠识别的表可能保留英文。第三方插件仍可能识别为 enUS。
    若官方限制资源修改，可还原后选择「仅装提示」，只提供部分中文名称提示。
 """
     buf=io.BytesIO()
@@ -130,7 +177,7 @@ try:
         zf.writestr(name,new)
         zf.writestr('使用说明.txt',readme.encode('utf-8-sig'))
         zf.writestr('SHA256.txt',sha(new)+'  '+name)
-    dest=out/'OctoCN-5.5.3-PlayerTest.zip'
+    dest=out/'OctoCN-5.5.4-PlayerTest.zip'
     with zipfile.ZipFile(io.BytesIO(buf.getvalue())) as zf:
         check(zf.testzip() is None and zf.read(name)==new)
     with dest.open('xb') as f:f.write(buf.getvalue())

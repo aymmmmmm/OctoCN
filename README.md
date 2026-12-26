@@ -1,11 +1,11 @@
 # OctoCN
 
-OctoWoW Forever 简体中文补丁，当前版本为 **5.5.3 测试版**，适用于 Windows x64。游戏仍通过官方启动器的 Play 进入。工具不直接启动游戏，不修改启动器、连接组件或 Config.wtf。
+OctoWoW Forever 简体中文补丁，当前版本为 **5.5.4 测试版**，适用于 Windows x64。游戏仍通过官方启动器的 Play 进入。工具不直接启动游戏，不修改启动器、连接组件或 Config.wtf。
 
 ## 安装与还原
 
 1. 退出游戏和启动器，打开完整测试包中的 EXE，选择含 Data 和 _forever_ 的游戏根目录。
-2. 若检测到 5.5.0 至 5.5.2 的旧安装记录，先点「还原英文」。保留备份目录，避免叠装。
+2. 若检测到 5.5.0 至 5.5.3 的旧安装记录，先点「还原英文」。保留备份目录，避免叠装。
 3. 点「检查文件」，通过后安装简体中文。默认保留原版贴图，勾选可选项后才从战网目录读取符合条件的中文贴图。
 4. 关闭工具，从官方启动器点击 Play。若只需要部分中文名称提示，可在未安装原生补丁时选择「仅装提示」。
 
@@ -15,12 +15,12 @@ OctoWoW Forever 简体中文补丁，当前版本为 **5.5.3 测试版**，适�
 
 - 重装中断时，第一次「还原英文」只撤回未完成的操作。若还有旧记录，请再次检查。
 - 发现下载残留、混合索引或旧分卷仍被引用时，工具会停止。请先完成官方更新及校验，避免手工复制旧索引。
-- 新增或改写的内容可能保留英文。差异报告位于游戏目录下的 `OctoCN-Community553/backups/<事务编号>/changes.txt`。
+- 新增或改写的内容可能保留英文。差异报告位于游戏目录下的 `OctoCN-Community554/backups/<事务编号>/changes.txt`。
 - 第三方插件仍可能按 enUS 选择语言。未来阶段的构建格式和启动器规则需要重新验证。
 
 ## 开发与离线回归
 
-需要 Windows x64、Python 3.12 和 .NET Framework 4.x 的 64 位 C# 编译器。脚本仅使用 Python 标准库。
+需要 Git 完整历史、可从命令行运行的 Lua、Windows x64、Python 3.12 和 .NET Framework 4.x 的 64 位 C# 编译器。脚本仅使用 Python 标准库。
 
 仓库不包含游戏资源、中文载荷和发布包。构建需要已有的 `OctoCN-5.5.1-PlayerTest.zip`，将它放入仓库的 `private/` 目录，或将环境变量 `OCTOCN_INPUT` 指向存放该文件的目录。脚本按 [payload.lock.json](payload.lock.json) 校验压缩包、程序和载荷，只提取数据，不执行旧版程序。
 
@@ -41,4 +41,4 @@ python -X utf8 -B build_offline.py
 | CascEngine.cs、CascBuilders.cs、Resources.cs | 资源读写、索引构建、英文分支引用和内容校验 |
 | Phases.cs、Recovery.cs、TextureCases.cs | 合成升级、故障恢复和贴图边界测试 |
 
-详见 [5.5.3 变更与验收范围](CHANGELOG.md)。
+详见 [版本历史](CHANGELOG.md) 和 [5.5.4 使用与验收说明](docs/5.5.4.md)。

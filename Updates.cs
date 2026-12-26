@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 internal sealed partial class Installer {
-    public static readonly string[] Recoverable={Store,"OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
+    public static readonly string[] Recoverable={Store,"OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
     void SelectRecoveryStore(){
         var dirs=Recoverable.Where(d=>File.Exists(P(d+"/active.txt")) || File.Exists(P(d+"/pending.txt"))).ToArray();
         Need(dirs.Length<=1,"检测到多个版本的活动记录。为防止交叉还原，已停止写入。");
@@ -72,6 +72,7 @@ internal sealed partial class Installer {
                 u.Indexes.Add(rel,hash);
                 Inventory(current.ActiveIdxBytes[i],activeVolumes);
             }
+            CheckCache(current.ActiveIdxGenerations);
             ValidateVolumes(activeVolumes);
             foreach(var item in plan.NewFiles){
                 if(!IsIndex(item.Key) && !IsVolume(item.Key)) continue;
@@ -94,7 +95,15 @@ internal sealed partial class Installer {
         }
         return u;
     }
+    void CheckCache(uint[] gen){
+        if(!File.Exists(P(Mem)))return;
+        byte[] bytes=File.ReadAllBytes(P(Mem));
+        Need(bytes.Length>=336 && BitConverter.ToUInt32(bytes,0)==5,"无法识别索引缓存，保留原文件。");
+        for(int i=0;i<16;i++)Need(BitConverter.ToUInt32(bytes,272+i*4)==gen[i],
+            "缓存与活动索引不一致，请先完成官方校验。");
+    }
     void CheckBaseIndexes(CascStoreReader store){
+        CheckCache(store.ActiveIdxGenerations);
         var ends=new Dictionary<int,long>();
         foreach(var buf in store.ActiveIdxBytes) Inventory(buf,ends);
         ValidateVolumes(ends);

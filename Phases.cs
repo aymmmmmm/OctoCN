@@ -109,7 +109,7 @@ internal static class Phases {
         File.WriteAllBytes(cfgFile, cfgBytes);
         File.WriteAllText(Path.Combine(mock, ".build.info"),
             "Product!STRING:0|Active!DEC:1|Build Key!HEX:16|Tags!STRING:0|Version!STRING:0\n" +
-            "wow|1|" + bkey + "|Windows x86_64 CN? enUS text?|11.0.7.99999\n", Encoding.UTF8);
+            "wow|1|" + bkey + "|Windows x86_64 CN? enUS text?|11.0.7.99999\n", new UTF8Encoding(phase%2==1));
         return mock;
     }
 
@@ -171,14 +171,68 @@ internal static class Phases {
     static void Check(string[] args){
         Console.OutputEncoding=new UTF8Encoding(false);
         Columns();
-        string root=Make(args[0],1),info=root+"/.build.info",active=root+"/OctoCN-Community553/active.txt",pending=active.Replace("active.txt","pending.txt");
+        var legacyRoot=Path.GetFullPath("control/cases");
+        var legacyApp=new Installer(legacyRoot,Path.GetFullPath("fixture.pkg"),null);
+        legacyApp.Run("restore");
+        Assert(!File.Exists(legacyRoot+"/OctoCN-Community553/active.txt") &&
+               Directory.GetFiles(legacyRoot+"/Data/data","*.idx").Length==16 &&
+               File.ReadAllBytes(legacyRoot+"/Data/data/shmem")[272]==4,"legacy migration");
+        Console.WriteLine("554 restored 553 control after simulated re-download");
+        var host=NativePayloadData.Parse(File.ReadAllBytes("payload.bin")).UiScripts.Single(u=>u.IsHost);
+        var patched=LuaPatcher.Tooltip554(Encoding.UTF8.GetBytes(host.Hunks[0].CtxNew));
+        Assert(patched!=null,"host route");
+        string lua=Encoding.UTF8.GetString(patched);
+        int end=lua.IndexOf("return cn8Tip(frame,line,x)\nend",StringComparison.Ordinal);
+        Assert(end>0,"host end");
+        File.WriteAllText("test-host.lua",lua.Substring(0,end)+"return cn8Tip(frame,line,x)\nend\nreturn cn51Tip",new UTF8Encoding(false));
+        string root=Make(args[0],1),info=root+"/.build.info",active=root+"/OctoCN-Community554/active.txt",pending=active.Replace("active.txt","pending.txt");
         int fail=-1;
         var a=new Installer(root,Path.GetFullPath("fixture.pkg"),(n,s)=>{if(fail==n){fail=-1;throw new Exception("interrupt");}}){TextOnly=true,AllowNoDonor=true};
         var original=File.ReadAllBytes(info);
+        string idxdir=root+"/Data/data/";
+        var first=Directory.GetFiles(idxdir,"*.idx").ToDictionary(f=>f,File.ReadAllBytes);
+        byte[] mem=new byte[336];mem[0]=5;
+        for(int i=0;i<16;i++)mem[272+i*4]=4;
+        File.WriteAllBytes(idxdir+"shmem",mem);
+        File.WriteAllText(root+"/_forever_/user-settings","sentinel");
+        var before=first.First();
+        var noRoom=before.Value.Take(40+BitConverter.ToInt32(before.Value,32)).ToArray();
+        File.WriteAllBytes(before.Key,noRoom);
+        Reject(()=>a.Run("auto"));
+        Assert(!File.Exists(active) && File.ReadAllBytes(before.Key).SequenceEqual(noRoom) && File.ReadAllBytes(info).SequenceEqual(original),"capacity guard");
+        File.WriteAllBytes(before.Key,before.Value);
         a.Run("auto");Console.WriteLine(a.Result);
         a.VerifyLive();
-        Assert(new FileInfo(root+"/Data/data/0000000005.idx").Length==131072,"index padding");
+        Assert(Directory.GetFiles(root+"/Data/data","*.idx").Length==16 && new FileInfo(root+"/Data/data/0000000004.idx").Length==65536,"stable generations");
         string marker=File.ReadAllText(active);
+
+        for(int cycle=0;cycle<3;cycle++){
+            // Model dropping all but the current generation, then checking the official file tree.
+            foreach(string path in Directory.GetFiles(idxdir,"*.idx"))
+                if(!first.ContainsKey(path))File.Delete(path);
+            Assert(first.All(pair=>File.Exists(pair.Key)&&new FileInfo(pair.Key).Length==pair.Value.Length),"launcher requests download");
+            Assert(new FileInfo(info).Length==original.Length,"build size");
+            mem[100]++;File.WriteAllBytes(idxdir+"shmem",mem);
+            a.VerifyLive();
+        }
+        Console.WriteLine("3 exit / refresh cycles: 0 missing or resized official indexes");
+        mem[272]=7;File.WriteAllBytes(idxdir+"shmem",mem);
+        Reject(()=>a.VerifyLive());
+        mem[272]=4;File.WriteAllBytes(idxdir+"shmem",mem);
+        File.WriteAllBytes(before.Key,before.Value);
+        Reject(()=>a.VerifyLive());
+        var unknown=(byte[])before.Value.Clone();unknown[20]^=1;
+        File.WriteAllBytes(before.Key,unknown);
+        Reject(()=>a.Run("restore"));
+        Assert(File.ReadAllBytes(before.Key).SequenceEqual(unknown)&&File.ReadAllText(active)==marker,"foreign same path");
+        foreach(var entry in first)File.WriteAllBytes(entry.Key,entry.Value);
+        File.WriteAllBytes(info,original);
+        a.Run("restore");
+        Assert(!File.Exists(active)&&File.ReadAllBytes(idxdir+"shmem").SequenceEqual(mem)&&first.All(e=>File.ReadAllBytes(e.Key).SequenceEqual(e.Value)),"same-version official reset");
+        a.Run("auto");marker=File.ReadAllText(active);
+        // A restart with no cache must choose the same sixteen files.
+        File.Delete(idxdir+"shmem");a.VerifyLive();
+        Console.WriteLine("same-version repair, foreign file and cache reset OK");
         string data=root+"/Data/data/",extra=data+"0000000007.idx";
         File.Copy(data+"0000000004.idx",extra);
         Reject(()=>a.Run("restore"));Assert(File.Exists(extra)&&File.ReadAllText(active)==marker,"new generation");
@@ -194,7 +248,7 @@ internal static class Phases {
                 Reject(()=>new Installer(root,root+"/bad.pkg",null).Run("auto"));
                 Assert(clean() && File.ReadAllText(active)==marker,"bad package");
                 var cache=new byte[336];cache[0]=5;
-                for(int i=0;i<16;i++)cache[272+4*i]=5;
+                for(int i=0;i<16;i++)cache[272+4*i]=4;
                 File.WriteAllBytes(data+"shmem",cache);
                 Reject(()=>a.Run("restore")); File.Delete(data+"shmem");
                 string vol=Directory.GetFiles(data,"data.???").OrderBy(x=>x).First(x=>!x.EndsWith("095")&&!x.EndsWith("099"));
@@ -207,25 +261,30 @@ internal static class Phases {
                 File.WriteAllBytes(item.Key,wrong);
                 Reject(()=>a.Run("restore"));File.WriteAllBytes(item.Key,item.Value);
                 Assert(File.ReadAllText(active)==marker&&clean(),"mixed");
-                foreach(int n in new[]{86,93}){
+                foreach(int n in new[]{86,88,91,93}){
                     fail=n; Reject(()=>a.Run("auto"));
                     Assert(fail==-1&&clean()&&!File.Exists(pending)&&File.ReadAllText(active)==marker,"rollback "+n);
                 }
             }
+            a.Run("inspect"); Assert(clean() && File.ReadAllText(active)==marker,"read-only inspection");
             a.Run("auto");Assert(File.ReadAllText(active)!=marker&&!File.Exists(pending),"commit");
             marker=File.ReadAllText(active);
             Assert(File.ReadAllText(Path.GetDirectoryName(active)+"/backups/"+marker.Split('\n')[0].Trim()+"/changes.txt").Contains("变化\t982459"),"delta report");
             Console.WriteLine("phase "+k+" installed");
             if(k==3){
-                a.Run("restore");Assert(clean()&&!File.Exists(active),"phase3 restore");
+                fail=55;Reject(()=>a.Run("restore"));
+                Assert(fail==-1 && File.Exists(active) && clean(),"partial restore");
+                new Installer(root,Path.GetFullPath("fixture.pkg"),null).Run("restore");
+                Assert(clean()&&!File.Exists(active),"phase3 restore");
                 Console.WriteLine("phase 3 English restored");
                 a.Run("auto");
-                string prior=Path.GetDirectoryName(active),legacy=prior.Substring(0,prior.Length-3)+"551";
-                Directory.Move(prior,legacy);
-                a.Run("restore");Assert(clean()&&!File.Exists(legacy+"/active.txt"),"legacy restore");
-                Console.WriteLine("legacy store restore OK");
-                a.Run("auto");Make(root,4);original=File.ReadAllBytes(info);
+                string prior=Path.GetDirectoryName(active);
+                Make(root,4);original=File.ReadAllBytes(info);
+                official=Directory.GetFiles(data,"*00000010.idx").ToDictionary(f=>f,File.ReadAllBytes);
+                Assert(official.Count==16,"phase4 inventory");
                 a.Run("restore");Assert(clean()&&!File.Exists(active),"detach");
+                Assert(Directory.GetFiles(prior+"/backups","*0000000c.idx",SearchOption.AllDirectories).Length>=32,"retained backups and retired indexes");
+                Assert(File.ReadAllText(root+"/_forever_/user-settings")=="sentinel","user file changed");
                 Console.WriteLine("phase 4 detached");
             }
         }

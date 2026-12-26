@@ -776,24 +776,25 @@ internal sealed class OverlayArchiveWriter : IDisposable {
         for (int b = 0; b < 16; b++) {
             byte[] before = baseStore.ActiveIdxBytes[b];
             int origSize = BitConverter.ToInt32(before, 32);
-            var existingByPrefix = new Dictionary<string, byte[]>(origSize / 18 + byBucket[b].Count, StringComparer.Ordinal);
-            for (int pos = 40; pos < 40 + origSize; pos += 18) {
-                byte[] r = CascHash.Slice(before, pos, 18);
-                existingByPrefix[CascHash.Hex(CascHash.Slice(r, 0, 9))] = r;
+            // Keep the official bucket generation. No second generation for the
+            // store to garbage collect at logout. Never discard existing rows.
+            var finalRows=new List<byte[]>(origSize/18+byBucket[b].Count);
+            var existing=new HashSet<string>(StringComparer.Ordinal);
+            for(int pos=40;pos<40+origSize;pos+=18){
+                var row=CascHash.Slice(before,pos,18);
+                finalRows.Add(row);
+                existing.Add(CascHash.Hex(CascHash.Slice(row,0,9)));
             }
-            foreach (var r in byBucket[b]) {
-                existingByPrefix[CascHash.Hex(CascHash.Slice(r, 0, 9))] = r;
-            }
-            var finalRows = existingByPrefix.Values.ToList();
-            finalRows.Sort((x, y) => CascHash.CompareBytes(x, 0, y, 0, 18));
-
-            uint high = 0, low = 0;
-            int bodyLen = finalRows.Count * 18;
-            // Keep the actual table size and hash independent of zero padding.
-            int largest = baseStore.ActiveIdxBytes.Max(x => x.Length);
-            int targetFileLen = checked(((Math.Max(largest,40+bodyLen)+65535)/65536+1)*65536);
-            byte[] packed = new byte[targetFileLen];
-            Buffer.BlockCopy(before, 0, packed, 0, 32);
+            foreach(var row in byBucket[b])
+                if(existing.Add(CascHash.Hex(CascHash.Slice(row,0,9))))finalRows.Add(row);
+            finalRows.Sort((x,y)=>CascHash.CompareBytes(x,0,y,0,18));
+            uint high=0, low=0;
+            int bodyLen=checked(finalRows.Count*18);
+            if(bodyLen>before.Length-40)
+                throw new InvalidDataException("原索引可用空间不足："+baseStore.ActiveIdxRelPaths[b]+"。请取消贴图或使用仅装提示。");
+            for(int i=40+origSize;i<40+bodyLen;i++)
+                if(before[i]!=0)throw new InvalidDataException("索引扩展区存在非空数据，已停止。");
+            byte[] packed=(byte[])before.Clone();
             int writePos = 40;
             foreach (var r in finalRows) {
                 uint h = high, l = low;
@@ -805,12 +806,8 @@ internal sealed class OverlayArchiveWriter : IDisposable {
             Buffer.BlockCopy(BitConverter.GetBytes(bodyLen), 0, packed, 32, 4);
             Buffer.BlockCopy(BitConverter.GetBytes(high), 0, packed, 36, 4);
 
-            uint nextGen = checked(baseStore.ActiveIdxGenerations[b] + 1u);
-            while (File.Exists(Path.Combine(baseStore.RootDir, "Data", "data", b.ToString("x2") + nextGen.ToString("x8") + ".idx"))) {
-                nextGen = checked(nextGen + 1u);
-            }
-            nextGenerations[b] = nextGen;
-            string rel = "Data/data/" + b.ToString("x2") + nextGen.ToString("x8") + ".idx";
+            nextGenerations[b]=baseStore.ActiveIdxGenerations[b];
+            string rel=baseStore.ActiveIdxRelPaths[b];
             string full = Path.Combine(stageDir, rel.Replace('/', '\\'));
             Directory.CreateDirectory(Path.GetDirectoryName(full));
             File.WriteAllBytes(full, packed);
