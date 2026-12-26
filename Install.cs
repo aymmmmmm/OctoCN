@@ -167,7 +167,7 @@ internal sealed class NativePayloadData {
 }
 
 internal sealed partial class Installer {
-    public const string Store = "OctoCN-Community558", Manager = "OctoCN-558.exe";
+    public const string Store = "OctoCN-Community559", Manager = "OctoCN-559.exe";
     public const string Addon = "_forever_/Interface/AddOns/OctoCN53";
     const string Toc = "OctoCN53.toc", Lua = "Names.lua";
     const string Build = ".build.info", Mem = "Data/data/shmem", Wtf = "_forever_/WTF/Config.wtf";
@@ -176,7 +176,7 @@ internal sealed partial class Installer {
     string Pending {get{return storeDir+"/pending.txt";}}
     bool HasPending {get{return File.Exists(P(Pending));}}
     string Journal {get{return HasPending?Pending:State;}}
-    public static readonly string[] Links = { "还原英文5.5.8.cmd" };
+    public static readonly string[] Links = { "还原英文5.5.9.cmd" };
 
     static readonly string[] LegacyStores = {
         "OctoCN-Community41", "OctoCN-Community50", "OctoCN-Community501", "OctoCN-Community502",
@@ -184,7 +184,7 @@ internal sealed partial class Installer {
         "OctoCN-Community507", "OctoCN-Community508", "OctoCN-Community509", "OctoCN-Community510",
         "OctoCN-Community5100", "OctoCN-Community511", "OctoCN-Community512", "OctoCN-Community513",
         "OctoCN-Community514", "OctoCN-Community515", "OctoCN-Community516", "OctoCN-Community520",
-        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555", "OctoCN-Community556", V557
+        "OctoCN-Community520B2", "OctoCN-Community530", "OctoCN-Community531", "OctoCN-Community540", "OctoCN-Community550", "OctoCN-Community551", "OctoCN-Community552", "OctoCN-Community553", "OctoCN-Community554", "OctoCN-Community555", "OctoCN-Community556", V557, V558
     };
 
     static readonly Encoding Latin = Encoding.GetEncoding(28591);
@@ -293,7 +293,7 @@ internal sealed partial class Installer {
 
     byte[] ReadStubAndVerifyPayload(FileStream fs) {
         long stubLen = fs.Length - Map.PayloadSize;
-        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.8 安装包运行此操作。");
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.5.9 安装包运行此操作。");
         fs.Position = 0;
         byte[] stub = new byte[(int)stubLen];
         Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
@@ -362,7 +362,7 @@ internal sealed partial class Installer {
         foreach (string s in LegacyStores) {
             if (File.Exists(P(s + "/active.txt")) || File.Exists(P(s + "/pending.txt"))) {
                 string label = s.Replace("OctoCN-Community", "");
-                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.8。");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 原生安装记录，请先还原英文后再安装 5.5.9。");
             }
         }
     }
@@ -1273,13 +1273,13 @@ internal sealed partial class Installer {
 
                 progress(60, "正在扩展本机 Encoding 编码索引分页…");
                 var encodingAdditions = new List<CascRecord>();
-                encodingAdditions.AddRange(changedDb2AndAssets.Values.Where(r=>!r.ExistingFont));
+                encodingAdditions.AddRange(changedDb2AndAssets.Values);
                 encodingAdditions.AddRange(sharedUi.Values);
                 encodingAdditions.Add(rootRec);
                 encodingAdditions.Add(vfs9Rec);
                 encodingAdditions.Add(vfsRootRec);
 
-                byte[] newEncRaw = EncodingBuilder.Extend(mp.OrigEncoding, encodingAdditions);
+                byte[] newEncRaw = EncodingBuilder.Extend(mp.OrigEncoding, encodingAdditions,native.Specs);
                 mp.OrigEncoding = null;
                 byte[] encCk, encEk;
                 byte[] newEncBlob = BlteCodec.Encode(newEncRaw, out encCk, out encEk);
@@ -1471,8 +1471,8 @@ internal sealed partial class Installer {
         foreach (string line in File.ReadAllLines(P(PlanRel), Encoding.UTF8)) {
             if (string.IsNullOrWhiteSpace(line)) continue;
             string[] f = line.Split('|');
-            if (f[0] == "ORIG" && f.Length == 3) plan.OrigFiles[f[1]] = f[2];
-            else if (f[0] == "NEW" && f.Length == 3) plan.NewFiles[f[1]] = f[2];
+            if (f[0] == "ORIG" && f.Length == 3) plan.OrigFiles.Add(f[1],f[2]);
+            else if (f[0] == "NEW" && f.Length == 3) plan.NewFiles.Add(f[1],f[2]);
             else if (f[0] == "BASEKEY" && f.Length==2) plan.BaseKey=f[1];
             else if(f[0]=="PATCHKEY" && f.Length==2) plan.PatchKey=f[1];
             else if(f[0]=="VOLUME"){
@@ -1497,6 +1497,11 @@ internal sealed partial class Installer {
                 plan.NewFiles.Keys.Count(IsIndex)==16 && plan.OrigFiles.Keys.All(plan.NewFiles.ContainsKey),
                 "同代索引还原记录不完整。");
         if(Legacy54)Read54(plan);
+        if(plan.SameIndex && plan.NewFiles.Count>0 && !MetadataOnlyTest){
+            Need(plan.BaseKey!=null && plan.PatchKey!=null && plan.BaseKey!=plan.PatchKey &&
+                Regex.IsMatch(plan.BaseKey,"^[a-f0-9]{32}$") && Regex.IsMatch(plan.PatchKey,"^[a-f0-9]{32}$"),
+                "活动构建标识不完整，保留备份。");
+        }
         return plan;
     }
 
@@ -1575,7 +1580,15 @@ internal sealed partial class Installer {
             int topLinks = 0;
             TvfsBuilder.WalkTvfsAny(vfsRoot, (path, p, ix, _eo, _el) => {
                 if (path == ".root" || path == "0000000200000000") {
-                    Need(live.HasPrefix(CascHash.Slice(vfsRoot, ix, 9)), "顶层虚拟清单索引不可达: " + path);
+                    int width=TvfsBuilder.SpecWidth(vfsRoot);
+                    Need(TvfsBuilder.SpecAt(vfsRoot,ix,width)=="b:{256K*=z}","顶层编码规格不匹配。");
+                    byte[] data=path==".root"?root:vfs9;
+                    Need(CascHash.ReadBE32(vfsRoot,p+5)==data.Length && CascHash.ReadBE32(vfsRoot,ix+13+width)==data.Length &&
+                        CascHash.Hex(CascHash.Slice(vfsRoot,ix+17+width,16))==CascHash.Hex(CascHash.Md5(data)), "顶层清单引用错误: "+path);
+                    IdxLocation location;
+                    Need(live.TryGetLocation(CascHash.Slice(vfsRoot,ix,9),out location),"顶层虚拟清单索引不可达: "+path);
+                    byte[] encoded=live.ReadBlob(location,checked((int)CascHash.ReadBE32(vfsRoot,ix+9)));
+                    BlteCodec.Decode(encoded,null,CascHash.Md5(data));
                     topLinks++;
                 }
             });
@@ -1696,7 +1709,7 @@ internal sealed partial class Installer {
                 Need(locked, "另一项安装或还原操作正在进行中。");
                 Idle();
                 storeDir=Store; upgrade=null;
-                if(action=="restore") { SelectRecoveryStore(); Reattach54(); }
+                if(action=="restore") { SelectRecoveryStore(); ReattachLegacy(); }
                 if(HasPending && action!="restore") throw new InvalidOperationException("检测到中断的重装，请先点击还原英文，撤回本次未完成的操作。");
                 riskNote="";
                 if(action=="inspect" || action=="check" || action=="auto" || action=="install")ObserveComponents();

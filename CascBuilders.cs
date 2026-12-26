@@ -380,7 +380,8 @@ internal static class TvfsBuilder {
         spans.Write(origZhTvfs,vo,vl);
         WalkTvfsAny(origZhTvfs,(name,p,c,_eo,_el)=>{ names.Add(name,p-vo); });
 
-        ushort standard = ensureSpec(payloadSpecs[0]);
+        if (!CascHash.BytesEqual(payloadSpecs[0],GeneratedSpec))throw new InvalidDataException("安装包编码规格与写入器不匹配。");
+        ushort standard = ensureSpec(GeneratedSpec);
         // Attach changed DB2 / cross-version donor assets & patched UI scripts
         var allNew = new SortedDictionary<int, CascRecord>();
         foreach (var kv in changedDb2AndAssets) allNew[kv.Key] = kv.Value;
@@ -389,8 +390,7 @@ internal static class TvfsBuilder {
             var rec = kv.Value;
             attach(
                 RootBuilder.VName(kv.Key, rec.CKey),
-                MakeRow36(CascHash.Slice(rec.EKey, 0, 9), rec.BlobSize, rec.ExistingFont ? ensureSpec(Encoding.ASCII.GetBytes("b:{16K*=z:{6,mpq}}\0")) :
-                    rec.SpecIndex == 0 ? standard : ensureSpec(payloadSpecs[rec.SpecIndex]), rec.RawSize, rec.CKey),
+                MakeRow36(CascHash.Slice(rec.EKey, 0, 9), rec.BlobSize, rec.SpecIndex == 0 ? standard : ensureSpec(payloadSpecs[rec.SpecIndex]), rec.RawSize, rec.CKey),
                 MakeSpan9(rec.RawSize));
         }
 
@@ -406,6 +406,7 @@ internal static class TvfsBuilder {
             }
         }
 
+        if(WidthFor(specsBuf.Count)!=2 || WidthFor(co-eo)!=2 || cl%36!=0)throw new InvalidDataException("语言目录规格偏移宽度不受支持。");
         if (catalog.Length >= 0x1000000) throw new InvalidDataException("TVFS catalog 超出 24 位寻址上限。");
 
         var sortedNames = names.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToList();
@@ -479,7 +480,7 @@ internal static class TvfsBuilder {
             if (path != "0000000200000000") return;
             if (key != null) throw new InvalidDataException("英文资源分支重复。");
             prefix = CascHash.Slice(top,c,9);
-            key = CascHash.Slice(top,c+19,16);
+            key = CascHash.Slice(top,c+17+SpecWidth(top),16);
         });
         IdxLocation loc;
         if (key == null || !store.TryGetLocation(prefix,out loc))
@@ -488,19 +489,71 @@ internal static class TvfsBuilder {
         return BlteCodec.Decode(store.ReadBlob(loc),null,key);
     }
 
+    internal static readonly byte[] GeneratedSpec=Encoding.ASCII.GetBytes("b:{256K*=z}\0");
+    // The offset into EST is not a constant, and differs from the Encoding ordinal.
+    internal static int SpecWidth(byte[] tree) {
+        int po=checked((int)CascHash.ReadBE32(tree,12));
+        if(po==38)return 0;
+        if(po!=46)throw new InvalidDataException("资源目录头长度不受支持。");
+        int eo=checked((int)CascHash.ReadBE32(tree,38)),el=checked((int)CascHash.ReadBE32(tree,42));
+        int co=checked((int)CascHash.ReadBE32(tree,28)),cl=checked((int)CascHash.ReadBE32(tree,32));
+        int w=el==0?0:WidthFor(el);
+        if(eo<po || eo+(long)el!=co || co+(long)cl>tree.Length || w>2 || cl%(34+w)!=0)
+            throw new InvalidDataException("目录编码表边界或记录宽度异常。");
+        return w;
+    }
+    internal static string SpecAt(byte[] tree,int c,int width) {
+        if(width==0)return "b:{256K*=z}";
+        int eo=(int)CascHash.ReadBE32(tree,38),len=(int)CascHash.ReadBE32(tree,42);
+        int off=ReadVarBE(tree,c+13,width);
+        if(off>=len || (off>0 && tree[eo+off-1]!=0))throw new InvalidDataException("编码偏移不在规格起点。");
+        int end=Array.IndexOf(tree,(byte)0,eo+off,len-off);
+        if(end<=eo+off)throw new InvalidDataException("目录编码规格缺失。");
+        return Encoding.ASCII.GetString(tree,eo+off,end-eo-off);
+    }
+    static byte[] WithStandard(byte[] original,int w,out int offset){
+        offset=0;
+        if(w==0)return (byte[])original.Clone();
+        int eo=(int)CascHash.ReadBE32(original,38),el=(int)CascHash.ReadBE32(original,42);
+        for(int p=0;p<el;){
+            int end=Array.IndexOf(original,(byte)0,eo+p,el-p);
+            if(end<0)throw new InvalidDataException("顶层编码表缺少结束符。");
+            if(end-eo-p+1==GeneratedSpec.Length && CascHash.CompareBytes(original,eo+p,GeneratedSpec,0,GeneratedSpec.Length)==0){
+                offset=p;return (byte[])original.Clone();
+            }
+            p=end-eo+1;
+        }
+        int n=GeneratedSpec.Length,co=eo+el,vo=checked((int)CascHash.ReadBE32(original,20));
+        if(WidthFor(el+n)!=w || vo<co || vo>original.Length)throw new InvalidDataException("顶层编码表扩展会改变原目录结构。");
+        byte[] extended=new byte[checked(original.Length+n)];
+        Buffer.BlockCopy(original,0,extended,0,co);
+        Buffer.BlockCopy(GeneratedSpec,0,extended,co,n);
+        Buffer.BlockCopy(original,co,extended,co+n,original.Length-co);
+        CascHash.WriteBE32(extended,42,(uint)(el+n));
+        CascHash.WriteBE32(extended,28,(uint)(co+n));
+        CascHash.WriteBE32(extended,20,(uint)(vo+n));
+        offset=el;return extended;
+    }
     public static byte[] UpdateTopTvfs(byte[] topTvfs, CascRecord rootRec, CascRecord langRec) {
-        byte[] outTop = (byte[])topTvfs.Clone();
-        int found = 0;
-        WalkTvfsAny(topTvfs, (path, p, ix, _eo, _el) => {
-            if (path != ".root" && path != "0000000200000000") return;
-            CascRecord rec = path == ".root" ? rootRec : langRec;
-            byte[] row = MakeRow36(CascHash.Slice(rec.EKey, 0, 9), rec.BlobSize, 10, rec.RawSize, rec.CKey);
-            Buffer.BlockCopy(row, 0, outTop, ix, 36);
-            CascHash.WriteBE32(outTop, p + 5, (uint)rec.RawSize);
-            found++;
+        int width=SpecWidth(topTvfs),offset;
+        byte[] result=WithStandard(topTvfs,width,out offset);
+        var found=new HashSet<string>();
+        WalkTvfsAny(result,(path,p,ix,eo,el)=>{
+            if(path!=".root" && path!="0000000200000000")return;
+            if(!found.Add(path))throw new InvalidDataException("顶层清单路径重复。");
+            CascRecord rec=path==".root"?rootRec:langRec;
+            if(CascHash.ReadBE32(result,ix+13+width)!=CascHash.ReadBE32(result,p+5))
+                throw new InvalidDataException("顶层资源原始长度不一致。");
+            Buffer.BlockCopy(rec.EKey,0,result,ix,9);
+            CascHash.WriteBE32(result,ix+9,(uint)rec.BlobSize);
+            if(width==1)result[ix+13]=(byte)offset;
+            if(width==2)CascHash.WriteBE16(result,ix+13,(ushort)offset);
+            CascHash.WriteBE32(result,ix+13+width,(uint)rec.RawSize);
+            Buffer.BlockCopy(rec.CKey,0,result,ix+17+width,16);
+            CascHash.WriteBE32(result,p+5,(uint)rec.RawSize);
         });
-        if (found != 2) throw new InvalidOperationException("顶层 TVFS 未找到 .root 或 0000000200000000 入口。");
-        return outTop;
+        if(found.Count!=2)throw new InvalidDataException("顶层资源入口不完整。");
+        return result;
     }
 }
 
@@ -511,7 +564,48 @@ internal static class EncodingBuilder {
         return b;
     }
 
-    public static byte[] Extend(byte[] enc, IEnumerable<CascRecord> recordsList) {
+    internal static List<string> Recipes(byte[] enc){
+        int n=checked((int)CascHash.ReadBE32(enc,18));
+        if(n>enc.Length-22)throw new InvalidDataException("Encoding 规格表越界。");
+        var result=new List<string>();
+        for(int p=22;p<22+n;){
+            int end=Array.IndexOf(enc,(byte)0,p,22+n-p);
+            if(end<0)throw new InvalidDataException("Encoding 规格表损坏。");
+            result.Add(Encoding.ASCII.GetString(enc,p,end-p));p=end+1;
+        }
+        return result;
+    }
+    internal static void VerifyEncoded(byte[] enc,Dictionary<string,int> sizes){
+        if(sizes.Count==0)return;
+        var recipes=Recipes(enc);
+        int nc=checked((int)CascHash.ReadBE32(enc,9)),ne=checked((int)CascHash.ReadBE32(enc,13));
+        int first=checked(22+(int)CascHash.ReadBE32(enc,18)+nc*(32+4096));
+        int pages=checked(first+32*ne);
+        if(pages+4096L*ne>enc.Length)throw new InvalidDataException("编码页超出范围。");
+        foreach(var wanted in sizes){
+            var key=CascHash.FromHex(wanted.Key);
+            int lo=0,hi=ne;
+            while(lo<hi){
+                int mid=(lo+hi)/2;
+                if(CascHash.CompareBytes(enc,first+32*mid,key,0,16)<=0)lo=mid+1;else hi=mid;
+            }
+            int j=lo-1;
+            if(j<0)throw new InvalidDataException("编码键缺失。");
+            int start=pages+4096*j;
+            if(CascHash.CompareBytes(enc,first+j*32+16,CascHash.Md5(CascHash.Slice(enc,start,4096)),0,16)!=0)
+                throw new InvalidDataException("编码页摘要不匹配。");
+            bool found=false;
+            for(int pos=start;pos+25<=start+4096;pos+=25){
+                if(CascHash.CompareBytes(enc,pos,key,0,16)!=0)continue;
+                uint spec=CascHash.ReadBE32(enc,pos+16);
+                if(spec>=recipes.Count || recipes[(int)spec]!="b:{256K*=z}" || enc[pos+20]!=0 || CascHash.ReadBE32(enc,pos+21)!=wanted.Value)
+                    throw new InvalidDataException("编码表与资源压缩规格或长度不符。");
+                found=true;break;
+            }
+            if(!found)throw new InvalidDataException("编码页缺少目标记录。");
+        }
+    }
+    public static byte[] Extend(byte[] enc, IEnumerable<CascRecord> recordsList,byte[][] sourceSpecs) {
         var records = recordsList.ToList();
         if (enc.Length < 22 || enc[0] != 'E' || enc[1] != 'N')
             throw new InvalidDataException("Encoding 格式头无效。");
@@ -522,9 +616,22 @@ internal static class EncodingBuilder {
         int specSize = (int)CascHash.ReadBE32(enc, 18);
         if (cs != 4 || es != 4) throw new InvalidDataException("Encoding 页尺寸不是 4096 字节。");
 
+        var recipes=Recipes(enc);
+        var additions=new List<byte>();
+        var ordinals=new Dictionary<int,uint>();
+        foreach(var index in records.Select(r=>r.SpecIndex).Distinct()){
+            byte[] bytes=sourceSpecs[index];
+            if(bytes.Length<2 || Array.IndexOf(bytes,(byte)0)!=bytes.Length-1)
+                throw new InvalidDataException("资源编码规格无法识别。");
+            string name=Encoding.ASCII.GetString(bytes,0,bytes.Length-1);
+            int ord=recipes.IndexOf(name);
+            if(ord<0){ord=recipes.Count;recipes.Add(name);additions.AddRange(bytes);}
+            ordinals.Add(index,(uint)ord);
+        }
         int pos = 22 + specSize;
         using (var outMs = new MemoryStream(enc.Length + 65536)) {
             outMs.Write(enc, 0, pos);
+            outMs.Write(additions.ToArray(),0,additions.Count);
             int[] newCounts = new int[2];
 
             for (int pass = 0; pass < 2; pass++) {
@@ -554,6 +661,7 @@ internal static class EncodingBuilder {
                     } else {
                         row = new byte[25];
                         Buffer.BlockCopy(rec.EKey, 0, row, 0, 16);
+                        CascHash.WriteBE32(row,16,ordinals[rec.SpecIndex]);
                         Buffer.BlockCopy(ToBE40(rec.BlobSize), 0, row, 20, 5);
                     }
                     List<byte[]> list;
@@ -669,6 +777,7 @@ internal static class EncodingBuilder {
 
             if (pos < enc.Length) outMs.Write(enc, pos, enc.Length - pos);
             byte[] result = outMs.ToArray();
+            CascHash.WriteBE32(result,18,(uint)(specSize+additions.Count));
             CascHash.WriteBE32(result, 9, (uint)newCounts[0]);
             CascHash.WriteBE32(result, 13, (uint)newCounts[1]);
             return result;

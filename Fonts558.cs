@@ -87,7 +87,7 @@ internal sealed partial class Installer {
              catch(InvalidOperationException){return "外部字体路径为链接，已保留";}
         }
     }
-    static CascRecord ReadFont(CascStoreReader store,Dictionary<string,List<byte[]>> enc,byte[] key,out int state){
+    static CascRecord ReadFont(CascStoreReader store,Dictionary<string,List<byte[]>> enc,byte[] key,bool normalize,out int state){
         state=-1;
         List<byte[]> keys;
         if(!enc.TryGetValue(CascHash.Hex(key),out keys))return null;
@@ -98,6 +98,13 @@ internal sealed partial class Installer {
                 byte[] blob=store.ReadBlob(loc);
                 byte[] raw=BlteCodec.Decode(blob,ek,key);
                 state=FontProbe.Classify(raw);
+                if(normalize && state==1){
+                    // Give generated fonts the same verified encoder as generated DB2/UI.
+                    byte[] ck,rebuiltKey;
+                    var rebuilt=BlteCodec.Encode(raw,out ck,out rebuiltKey);
+                    Need(CascHash.BytesEqual(ck,key),"字体重新编码后内容键发生变化。");
+                    return new CascRecord{CKey=ck,EKey=rebuiltKey,RawSize=raw.Length,Blob=rebuilt,ExistingFont=true};
+                }
                 return new CascRecord{CKey=key,EKey=ek,RawSize=raw.Length,cachedBlobSize=blob.Length,ExistingFont=true};
             }catch(InvalidDataException){}catch(IOException){}
         }
@@ -109,7 +116,7 @@ internal sealed partial class Installer {
         foreach(int source in chinese){
             byte[] key;int status;
             if(!mp.LiveEnCKeyByFid.TryGetValue(source,out key))continue;
-            var record=ReadFont(store,enc,key,out status);
+            var record=ReadFont(store,enc,key,emit,out status);
             if(record!=null && status==1)sources[source]=record;
         }
         Action<int,string,string,int> bind=(id,file,expected,preferred)=>{
@@ -127,7 +134,7 @@ internal sealed partial class Installer {
             bool changed=CascHash.Hex(prior)!=expected;
             if(changed){
                 int status;
-                var target=ReadFont(store,enc,prior,out status);
+                var target=ReadFont(store,enc,prior,false,out status);
                 if(target==null || status<0){mp.FontReport.Add(label+"内容变化且无法验证，保留原版");return;}
                 if(status==1){mp.CoveredFonts++;mp.FontReport.Add(label+"内置字体已含中文样本，直接沿用");return;}
                 if(status==2){mp.FontReport.Add(label+"内置字体仅覆盖部分样本，保留原版");return;}
@@ -135,7 +142,7 @@ internal sealed partial class Installer {
             int selected=sources.ContainsKey(preferred)?preferred:chinese.FirstOrDefault(k=>sources.ContainsKey(k));
             if(selected==0){mp.FontReport.Add(label+"未找到通过字形及资源校验的中文字体，保留原版");return;}
             var r=sources[selected];
-            if(emit)mp.ChangedDb2AndAssets.Add(id,new CascRecord{OldCKey=prior,CKey=r.CKey,EKey=r.EKey,RawSize=r.RawSize,cachedBlobSize=r.BlobSize,ExistingFont=true});
+            if(emit)mp.ChangedDb2AndAssets.Add(id,new CascRecord{OldCKey=prior,CKey=r.CKey,EKey=r.EKey,RawSize=r.RawSize,Blob=r.Blob,ExistingFont=true});
             mp.Fonts++;mp.CoveredFonts++;
             mp.FontReport.Add(label+(changed?"已适配变更的内置西文字体，":"")+(selected==preferred?"映射":"备用映射")+"至中文字体 "+selected);
         };

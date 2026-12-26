@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 internal sealed partial class Installer {
-    public static readonly string[] Recoverable={Store,V54,V557,"OctoCN-Community556","OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
+    public static readonly string[] Recoverable={Store,V54,V558,V557,"OctoCN-Community556","OctoCN-Community555","OctoCN-Community554","OctoCN-Community553","OctoCN-Community552","OctoCN-Community551","OctoCN-Community550"};
     void SelectRecoveryStore(){
         var dirs=Recoverable.Where(d=>File.Exists(P(d+"/active.txt")) || File.Exists(P(d+"/pending.txt"))).ToArray();
         Need(dirs.Length<=1,"检测到多个版本的活动记录。为防止交叉还原，已停止写入。");
@@ -68,8 +68,15 @@ internal sealed partial class Installer {
                 "元数据改变但仍在引用汉化构建。请先完成官方更新或校验，避免回退新版本。");
             for(int i=0;i<16;i++) {
                 string rel=current.ActiveIdxRelPaths[i];
-                string hash=CascHash.Sha256Hex(current.ActiveIdxBytes[i]),prev;
-                Need(!plan.NewFiles.TryGetValue(rel,out prev)||prev!=hash,"当前构建仍在使用上次汉化索引 "+rel+"。请先完成官方校验。");
+                string hash=CascHash.Sha256Hex(current.ActiveIdxBytes[i]);
+
+                // A changed name alone is not evidence that a bucket was replaced.
+                foreach(var prior in plan.NewFiles.Where(k=>IsIndex(k.Key) &&
+                    Path.GetFileName(k.Key).StartsWith(i.ToString("x2"),StringComparison.OrdinalIgnoreCase))){
+                    string original;
+                    if(plan.OrigFiles.TryGetValue(prior.Key,out original) && original==prior.Value)continue;
+                    Need(hash!=prior.Value,"发现改名后仍在使用旧汉化内容的索引 "+rel+"。请完成官方校验。");
+                }
                 u.Indexes.Add(rel,hash);
                 Inventory(current.ActiveIdxBytes[i],activeVolumes);
             }
@@ -168,7 +175,14 @@ internal sealed partial class Installer {
             string from=P(kv.Key),to=P(u.OldDir+"retired/"+kv.Key);
             if(!File.Exists(from)||File.Exists(to)||CascHash.Sha256File(from)!=kv.Value)continue;
             Directory.CreateDirectory(Path.GetDirectoryName(to));
-            File.Move(from,to);count++;
+            File.Move(from,to);
+            try{
+                Need(CascHash.Sha256File(to)==kv.Value,"隔离旧文件期间被外部更新："+kv.Key);
+            } catch {
+                if(!File.Exists(from) && File.Exists(to)) File.Move(to,from);
+                throw;
+            }
+            count++;
         }
         return count;
     }

@@ -75,7 +75,12 @@ internal sealed partial class Installer {
         }
         Need(rows.Count!=0,"资源回读清单为空。");
         var keys=EnglishKeys(root,new HashSet<int>(rows.Keys));
-        var enc=CascStoreReader.ParseEncodingCKeys(store.ReadManifest("encoding"),wanted);
+        var manifest=store.ReadManifest("encoding");
+        var enc=CascStoreReader.ParseEncodingCKeys(manifest,wanted);
+        var verify=new Dictionary<string,int>();
+        foreach(var row in rows.Values)if(row[1]=="font")verify[row[4]]=int.Parse(row[6]);
+        EncodingBuilder.VerifyEncoded(manifest,verify);
+        Need(TvfsBuilder.SpecWidth(en)==2,"英文资源目录宽度不受支持。");
         var jobs=new List<Tuple<IdxLocation,int>>();
         TvfsBuilder.WalkTvfsAny(en,(name,p,c,a,b)=>{
             int id;
@@ -84,6 +89,7 @@ internal sealed partial class Installer {
             List<byte[]> choices;
             Need(keys.TryGetValue(id,out actual) && CascHash.Hex(actual)==f[3],"英文 ROOT 引用不一致 "+id);
             Need(enc.TryGetValue(f[3],out choices) && choices.Any(x=>CascHash.Hex(x)==f[4]),"编码引用不一致 "+id);
+            if(f[1]=="font")Need(TvfsBuilder.SpecAt(en,c,2)=="b:{256K*=z}","字体压缩规格错误 "+id);
             int raw=int.Parse(f[5]),packed=int.Parse(f[6]);
             Need(CascHash.ReadBE32(en,p+5)==raw && CascHash.ReadBE32(en,c+15)==raw && CascHash.ReadBE32(en,c+9)==packed &&
                 CascHash.Hex(CascHash.Slice(en,c+19,16))==f[3] && CascHash.Hex(CascHash.Slice(en,c,9))==f[4].Substring(0,18),
@@ -97,6 +103,17 @@ internal sealed partial class Installer {
             string[] f=rows[job.Item2];
             byte[] blob=store.ReadBlob(job.Item1,int.Parse(f[6]));
             var raw=BlteCodec.Decode(blob,CascHash.FromHex(f[4]),CascHash.FromHex(f[3]));
+            if(f[1]=="font"){
+                int count=(raw.Length+262143)/262144;
+                Need(CascHash.ReadBE32(blob,4)==12+count*24 && blob[8]==15,"字体 BLTE 头异常。");
+                int pos=12+count*24;
+                for(int part=0;part<count;part++){
+                    int entry=12+24*part;
+                    Need(pos<blob.Length && blob[pos]=='Z' && CascHash.ReadBE32(blob,entry+4)==Math.Min(262144,raw.Length-part*262144),"字体 BLTE 分块与规格不符。");
+                    pos=checked(pos+(int)CascHash.ReadBE32(blob,entry));
+                }
+                Need(pos==blob.Length,"字体 BLTE 边界不一致。");
+            }
             Need(raw.Length==int.Parse(f[5]),"资源解码长度错误 "+job.Item2);
             VerifyResourceData(f[1],job.Item2,raw);
         }

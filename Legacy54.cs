@@ -6,46 +6,58 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
 internal sealed partial class Installer {
-    const string V54="OctoCN-Community540", V557="OctoCN-Community557";
+    const string V54="OctoCN-Community540", V557="OctoCN-Community557", V558="OctoCN-Community558";
     bool Legacy54 {get{return storeDir==V54;}}
     const string LegacyProfile="_forever_/WTF/OctoCN_Community50/zhCN.wtf";
-    // Search only journal-shaped folders, never infer ownership from a file number.
-    string Orphan54(){
-        string folder=P(V54+"/backups");
-        if(!Directory.Exists(folder) || File.Exists(P(V54+"/active.txt")) || !File.Exists(P(Build)))return null;
+    // A prior finish marker cannot prove the files are still gone after an
+    // updater or a manual backup restore. Select only a unique matching transaction.
+    string OrphanIn(string store){
+        string folder=P(store+"/backups");
+        if(!Directory.Exists(folder) || File.Exists(P(store+"/active.txt")) || !File.Exists(P(Build)))return null;
         string chosen=null;
         string oldStore=storeDir, saved=transaction;
-        try {
-            storeDir=V54;
+        try{
+            storeDir=store;
             var current=CascHash.Sha256File(P(Build));
             foreach(string dir in Directory.GetDirectories(folder)){
                 transaction=Path.GetFileName(dir);
                 if(!Regex.IsMatch(transaction,@"^[0-9a-f]{32}\z"))continue;
                 CheckTree(dir);
-                if(!File.Exists(P(PlanRel)) || Directory.GetFiles(dir,"finished-*.txt").Length>0)continue;
-                var raw=File.ReadAllLines(P(PlanRel));
-                if(!raw.Any(s=>s.StartsWith("NEW|.build.info|")))continue;
+                if(!File.Exists(P(PlanRel)))continue;
+                var rows=File.ReadAllLines(P(PlanRel)).Select(s=>s.Split('|')).Where(r=>r.Length==3).ToArray();
+                var build=rows.FirstOrDefault(r=>r[0]=="NEW" && r[1]==Build);
+                if(build==null)continue;
+                bool finished=Directory.GetFiles(dir,"finished-*.txt").Length>0;
+                bool direct=build[2]==current;
+                // Ignore unchanged same-generation buckets and unreferenced identical
+                // archives from completed transactions. Those are not proof of ownership.
+                if(!direct && !rows.Any(r=>r[0]=="NEW" && (IsIndex(r[1]) || (!finished && IsVolume(r[1]))) &&
+                   !rows.Any(o=>o[0]=="ORIG" && o[1]==r[1] && o[2]==r[2]) &&
+                   File.Exists(P(r[1])) && CascHash.Sha256File(P(r[1]))==r[2]))continue;
                 var plan=LoadPlan();
-                if(plan.NewFiles[Build]!=current && !plan.NewFiles.Any(kv=>(IsIndex(kv.Key)||IsVolume(kv.Key)) &&
-                    File.Exists(P(kv.Key)) && CascHash.Sha256File(P(kv.Key))==kv.Value))continue;
-                Need(chosen==null,"存在多份未完成的 5.4 备份，无法唯一确认归属。已停止。");
+                Need(plan.NewFiles.ContainsKey(Build) && (!Legacy54 || plan.PatchKey!=null),"旧记录不完整，已停止。");
+                Need(chosen==null,"多份旧版事务与现有文件相符，无法唯一确认归属，已停止。");
                 VerifyBackupFiles(plan);
                 chosen=transaction;
             }
             return chosen;
-        } finally {storeDir=oldStore;transaction=saved;}
+        }finally{storeDir=oldStore;transaction=saved;}
     }
-    void Reattach54(){
+    void ReattachLegacy(){
         if(Installed)return;
-        string id=Orphan54();
-        if(id==null)return;
-        CheckNoDownloads(); Idle();
-        storeDir=V54;transaction=id;
-        Need(!File.Exists(P(Pending)),"5.4 记录冲突。");
-        Atomic(State,Encoding.ASCII.GetBytes(id+"\ninstalled\n"),false);
+        string a=OrphanIn(V54),b=OrphanIn(V558);
+        Need(a==null || b==null,"5.4 与 5.5.8 残留交叉，无法确认恢复顺序。已停止写入。");
+        if(a==null && b==null)return;
+        CheckNoDownloads();Idle();
+        storeDir=a!=null?V54:V558;transaction=a??b;
+        Need(!File.Exists(P(Pending)),"旧版恢复记录冲突。");
+        Atomic(State,Encoding.ASCII.GetBytes(transaction+"\ninstalled\n"),false);
     }
     void CheckLegacy54(){
-        if(!Installed)Need(Orphan54()==null,"发现可核对的 5.4 残留分卷或索引，请先点「还原英文」清理旧事务。");
+        if(!Installed){
+            Need(OrphanIn(V54)==null,"发现可核对的 5.4 残留分卷或索引，请先点「还原英文」清理旧事务。");
+            Need(OrphanIn(V558)==null,"发现 5.5.8 残留，请先点「还原英文」核对并清理旧事务。");
+        }
         if(File.Exists(P(LegacyProfile)) || File.Exists(P("启动中文5.4.cmd")))
             riskNote+="发现旧版独立语言配置或启动入口，已保留。请使用官方启动器。\r\n";
     }

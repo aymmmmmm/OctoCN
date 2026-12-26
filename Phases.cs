@@ -42,7 +42,7 @@ internal static class Phases {
         byte[] rootBlte = BlteCodec.Encode(mockRoot, out rootCk, out rootEk);
         store.Add(rootEk, rootBlte);
 
-        byte[] specBytes = Encoding.ASCII.GetBytes("b:256K*=z\0");
+        byte[] specBytes = Encoding.ASCII.GetBytes("b:{16K*=z}\0b:{256K*=z}\0");
         byte[] cPage = new byte[4096];
         cPage[0] = 1;
         CascHash.WriteBE32(cPage,2,(uint)customTextureRaw.Length);
@@ -50,7 +50,7 @@ internal static class Phases {
         Buffer.BlockCopy(crossEk, 0, cPage, 22, 16);
         byte[] ePage = new byte[4096];
         Buffer.BlockCopy(crossEk, 0, ePage, 0, 16);
-        CascHash.WriteBE32(ePage,21,(uint)crossBlte.Length);
+        ePage[19]=1;CascHash.WriteBE32(ePage,21,(uint)crossBlte.Length);
 
         byte[] mockEnc;
         using (var ms = new MemoryStream()) {
@@ -114,15 +114,15 @@ internal static class Phases {
     }
 
     static byte[] Tree(string[] names,byte[][] ck,byte[][] ek,int[] raw,int[] packed){
-        int eo=46+names.Sum(s=>s.Length+6),co=eo+32,vo=co+65556;
+        int eo=46+names.Sum(s=>s.Length+6),co=eo+300,vo=co+65556;
         byte[] t=new byte[vo+12*names.Length];
         Encoding.ASCII.GetBytes("TVFS").CopyTo(t,0);
         t[4]=1;t[5]=46;t[6]=9;t[7]=9;t[11]=7;t[37]=8;
         int i=12;
-        foreach(int x in new[]{46,eo-46,vo,t.Length-vo,co,vo-co,0,eo,32}){
+        foreach(int x in new[]{46,eo-46,vo,t.Length-vo,co,vo-co,0,eo,300}){
             if(i==36){i=38;continue;}CascHash.WriteBE32(t,i,(uint)x);i+=4;
         }
-        Encoding.ASCII.GetBytes("b:256K*=z\0").CopyTo(t,eo);
+        Encoding.ASCII.GetBytes("b:{16K*=z}\0b:{256K*=z}\0").CopyTo(t,eo);
         int j=46;
         for(i=0;i<names.Length;i++){
             t[j++]=(byte)names[i].Length; Encoding.ASCII.GetBytes(names[i]).CopyTo(t,j);
@@ -130,7 +130,7 @@ internal static class Phases {
             int p=vo+i*12,c=co+i*36;t[p]=1;
             CascHash.WriteBE32(t,p+5,(uint)raw[i]);t[p+11]=(byte)(36*i);
             Array.Copy(ek[i],0,t,c,9); CascHash.WriteBE32(t,c+9,(uint)packed[i]);
-            CascHash.WriteBE32(t,c+15,(uint)raw[i]);ck[i].CopyTo(t,c+19);
+            t[c+14]=11;CascHash.WriteBE32(t,c+15,(uint)raw[i]);ck[i].CopyTo(t,c+19);
         }
         return t;
     }
@@ -177,7 +177,7 @@ internal static class Phases {
         Assert(!File.Exists(legacyRoot+"/OctoCN-Community553/active.txt") &&
                Directory.GetFiles(legacyRoot+"/Data/data","*.idx").Length==16 &&
                File.ReadAllBytes(legacyRoot+"/Data/data/shmem")[272]==4,"legacy migration");
-        Console.WriteLine("558 restored 553 control after simulated re-download");
+        Console.WriteLine("559 restored 553 control after simulated re-download");
         var host=NativePayloadData.Parse(File.ReadAllBytes("payload.bin")).UiScripts.Single(u=>u.IsHost);
         var patched=LuaPatcher.Tooltip556(Encoding.UTF8.GetBytes(host.Hunks[0].CtxNew));
         Assert(patched!=null,"host route");
@@ -185,7 +185,7 @@ internal static class Phases {
         int end=lua.IndexOf("return cn8Tip(frame,line,x)\nend",StringComparison.Ordinal);
         Assert(end>0,"host end");
         File.WriteAllText("test-host.lua",lua.Substring(0,end)+"return cn8Tip(frame,line,x)\nend\nreturn cn51Tip",new UTF8Encoding(false));
-        string root=Make(args[0],1),info=root+"/.build.info",active=root+"/OctoCN-Community558/active.txt",pending=active.Replace("active.txt","pending.txt");
+        string root=Make(args[0],1),info=root+"/.build.info",active=root+"/OctoCN-Community559/active.txt",pending=active.Replace("active.txt","pending.txt");
         int fail=-1;
         var a=new Installer(root,Path.GetFullPath("fixture.pkg"),(n,s)=>{if(fail==n){fail=-1;throw new Exception("interrupt");}}){TextOnly=true,AllowNoDonor=true};
         var original=File.ReadAllBytes(info);

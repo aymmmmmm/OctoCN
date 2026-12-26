@@ -49,6 +49,8 @@ internal sealed partial class Installer {
         var ends=new Dictionary<int,long>();
         foreach(var idx in store.ActiveIdxBytes)Inventory(idx,ends);
         ValidateVolumes(ends);
+        if(plan!=null)foreach(var v in ends.Keys)
+            Need(!plan.NewFiles.ContainsKey(VolPath(v)),"原索引仍引用准备移除的汉化分卷，已停止还原。");
         Need(ends.Count>0,"没有可验证的原版分卷。");
         bool installing=output!=null;
         bool full=installing || plan.Volumes.Count!=0;
