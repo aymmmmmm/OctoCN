@@ -18,6 +18,11 @@ internal sealed class LoginState {
     [DataMember] public int? credentials_state {get;set;}
     [DataMember] public int? auth_state {get;set;}
     internal static bool AtLogin(string text,int process){
+        int generation;
+        return AtLogin(text,process,out generation);
+    }
+    internal static bool AtLogin(string text,int process,out int generation){
+        generation=0;
         if(process<=0 || text==null || text.Length>65536)return false;
         var lines=text.Split('\n');
         var parser=new DataContractJsonSerializer(typeof(LoginState));
@@ -34,11 +39,20 @@ internal sealed class LoginState {
             if(row==null || row.kind!="login-state-v1")continue;
             if(!row.pid.HasValue)return false;
             if(row.pid!=process)continue;
-            return row.generation>=1 && row.frame_command==2 && row.credentials_state==0 && row.auth_state==0;
+            if(row.generation>=1 && row.frame_command==2 && row.credentials_state==0 && row.auth_state==0){
+                generation=row.generation.Value;
+                return true;
+            }
+            return false;
         }
         return false;
     }
     internal static bool FromFile(string file,int pid,DateTime started){
+        int generation;
+        return FromFile(file,pid,started,out generation);
+    }
+    internal static bool FromFile(string file,int pid,DateTime started,out int generation){
+        generation=0;
         Installer.CheckTree(file);
         if(!File.Exists(file) || File.GetLastWriteTimeUtc(file)<started)return false;
         using(var stream=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
@@ -51,7 +65,7 @@ internal sealed class LoginState {
                 if(bytes.Length!=n || stream.Length!=length)return false;
                 int offset=n==length?0:Array.IndexOf(bytes,(byte)10)+1;
                 if(n!=length && offset==0)return false;
-                return AtLogin(Encoding.UTF8.GetString(bytes,offset,n-offset),pid);
+                return AtLogin(Encoding.UTF8.GetString(bytes,offset,n-offset),pid,out generation);
             }
         }
     }
@@ -60,11 +74,11 @@ internal sealed class LoginState {
 internal sealed class LoginPoint {
     internal Size Size;
     internal Point Cursor;
-    internal int Pid;
+    internal int Pid,Generation;
     internal long Born;
     internal IntPtr Window;
     internal bool Same(LoginPoint b){
-        return b!=null && b.Window==Window && Window!=IntPtr.Zero && b.Pid==Pid && Pid>0 && Born==b.Born && Size==b.Size;
+        return b!=null && b.Window==Window && Window!=IntPtr.Zero && b.Pid==Pid && Pid>0 && Born==b.Born && Generation==b.Generation && Size==b.Size;
     }
 }
 // A one-shot confirmation authorizes at most one field. A second confirmation
@@ -104,7 +118,7 @@ internal sealed class LoginSequence {
 }
 
 #if !TEST
-internal sealed class LoginTarget {
+internal sealed partial class LoginTarget {
     readonly string exe,log;
     internal LoginTarget(string root){
         exe=Path.Combine(root,"_forever_","Wow.exe");
@@ -148,7 +162,7 @@ internal sealed class LoginTarget {
             Check(proc.MainWindowHandle==pt.Window && !HasDialog(pt.Window));
             var time=proc.StartTime.ToUniversalTime();
             pt.Born=time.Ticks;
-            if(!LoginState.FromFile(log,pt.Pid,time))
+            if(!LoginState.FromFile(log,pt.Pid,time,out pt.Generation))
                 throw new InvalidOperationException("未确认当前进程停在账号登录页。请手动输入，启动和汉化不受影响。");
         }
         return pt;

@@ -4,7 +4,7 @@ using System.IO;
 internal sealed class TaskRunner {
     internal string Kind,Root,Source,Donor,Export,Failure;
     internal bool Maps,Addons,Changed,Continuing,Missing;
-    internal int Font;
+    internal int Font,GamePid;
     internal EntryMode Mode;
     internal string Result,LaunchStage,Preference;
     internal bool WroteOptions,Started;
@@ -18,6 +18,7 @@ internal sealed class TaskRunner {
         if(Kind=="play"){
             app.Run("play");LaunchStage=app.Stage;Preference=app.Preference;
             Started=LaunchStage=="game-started" || LaunchStage=="game-running";
+            GamePid=app.GamePid;
             Result=app.Result;return;
         }
         if(Kind=="export"){

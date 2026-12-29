@@ -28,6 +28,13 @@ internal class LoginTests {
     static void States(string wd){
         string a=State(32,2,0,0),b=State(32,4,2,1);
         Must(LoginState.AtLogin(a,32),"login");
+        int generation;
+        Must(LoginState.AtLogin(a,32,out generation) && generation==3,"pin generation");
+        var one=PointAt(410);var two=PointAt(620);
+        one.Generation=generation;two.Generation=generation;
+        Must(one.Same(two),"same login page, second field");
+        two.Generation++;
+        Must(!one.Same(two),"same window with new login session");
         Must(!LoginState.AtLogin(a,11),"unrelated pid");
         Must(LoginState.AtLogin(a+"\r\n"+State(11,4,1,1)+"\n",32),"filter");
         Must(!LoginState.AtLogin(a+"\n"+b,32),"new submission");

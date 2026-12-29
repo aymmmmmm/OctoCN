@@ -12,6 +12,11 @@ def produce(publish):
         flags=[csc,'/nologo','/optimize+','/codepage:65001','/platform:x64','/define:DUAL_LOCALE',
           '/r:System.Security.dll','/r:System.Runtime.Serialization.dll','/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
           '/resource:Tooltip556.gz,Tooltip556.gz','/resource:'+str(DATA/'AliasSizes.gz')+',AliasSizes.gz']
+        # The desktop adapter uses .NET Framework UI Automation, never a bundled DLL.
+        for name in ('WindowsBase.dll','UIAutomationTypes.dll','UIAutomationClient.dll'):
+            path=next((folder/name for folder in (csc.parent/'WPF',csc.parent) if (folder/name).is_file()),None)
+            check(path is not None,'Missing .NET Framework reference: '+name)
+            flags.append('/r:'+str(path))
         flags+=artwork()
         import struct
         png=(ASSETS/'Icon-WoW__10778.png').read_bytes()
@@ -21,7 +26,7 @@ def produce(publish):
         m['contracts']=run(tmp,[tmp/'contract.exe']).strip()
         print(m['contracts'])
         check(m['contracts'].startswith('PASS '),'release contracts')
-        basename='OctoCN-5.7.0-Unified-Experimental-x64'
+        basename='OctoCN-5.7.0-QuickLogin-Preview-x64'
         stub=tmp/(basename+'.exe')
         m['release_compile']=run(tmp,[*flags,'/target:winexe','/win32icon:brand.ico','/out:'+str(stub),'/win32manifest:'+str(SRC/'app.manifest'),path,*names])
         descriptor=json.loads((DATA/'payload.lock.json').read_bytes())['payload_meta']
@@ -34,12 +39,15 @@ def produce(publish):
         check(m['payload_sha256']==descriptor['payload_sha256'],'input')
         if publish:
             notes=DOCS/'使用说明-5.7.0.txt'
+            guide=DOCS/'guide'/'OctoCN-玩家图文指南.html'
             package=tmp/(basename+'.zip')
             with zipfile.ZipFile(package,'x',compression=zipfile.ZIP_DEFLATED) as z:
                 z.writestr(stub.name,header+payload)
                 z.write(notes,notes.name)
+                z.write(guide,guide.name)
+                z.writestr('SHA256.txt',hashlib.sha256(header+payload).hexdigest()+'  '+stub.name+'\n')
             with zipfile.ZipFile(package) as z:
-                check(z.testzip()==None and z.read(stub.name)==header+payload and z.read(notes.name)==notes.read_bytes(),'zip verification')
+                check(z.testzip()==None and z.read(stub.name)==header+payload and z.read(notes.name)==notes.read_bytes() and z.read(guide.name)==guide.read_bytes(),'zip verification')
             m.update(zip=package.name,zip_sha256=sha(package),exe_sha256=hashlib.sha256(header+payload).hexdigest())
             with (out/package.name).open('xb') as f:f.write(package.read_bytes())
             check(sha(out/package.name)==m['zip_sha256'],'final package')

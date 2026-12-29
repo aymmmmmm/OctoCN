@@ -29,6 +29,7 @@ internal sealed partial class Hub {
     internal bool CanHelp {get{return Popup=="" || Popup=="font" || Popup=="source";}}
     internal string SearchInput {get{return Popup=="" && Page==0?"search":"";}}
     internal bool Prompt {get{return Client.Prompt;}}
+    internal bool QuickAllowed {get{return Ready && Client.QuickLogin && Book!=null && SelectedHere && Page==0;}}
     internal bool Fresh {get{return Mode==EntryMode.Fresh || Mode==EntryMode.Addon;}}
     internal bool CanApply {get{return Fresh || Mode==EntryMode.Active || Mode==EntryMode.Upgrade || Mode==EntryMode.Lost || Mode==EntryMode.Update || Mode==EntryMode.Interrupted;}}
     internal bool NeedsRestore {get{return Mode==EntryMode.Legacy || Continuing;}}
@@ -170,7 +171,21 @@ internal sealed partial class Hub {
             case "addons":Addons=!Addons;break;
             case "recommend":FontChoice=0;Maps=Addons=true;Donor="";Notice=Changed?"已选推荐设置。点右下角按钮应用。":"已是推荐设置。";break;
             case "prompt":Client.Prompt=!Client.Prompt;Persist();break;
-            case "defaults":Client.Chinese=Client.English=null;Client.Prompt=true;Persist();break;
+            case "quickSetting":
+                if(!Client.QuickLogin){Popup="quickOptIn";break;}
+                Client.QuickLogin=false;
+                if(!Store.Save())Notice="仅本次关闭。设置保存失败，下次请先核对开关。";
+                break;
+            case "enableQuick":
+                if(Popup!="quickOptIn" || !Ready)break;
+                Popup="";Client.QuickLogin=true;
+                if(!Store.Save()){Client.QuickLogin=false;Notice="未能保存，快捷登录未开启。";}
+                else Notice="已开启。请在「登录游戏」双击要使用的账号。";
+                break;
+            case "defaults":
+                Client.Chinese=Client.English=null;Client.Prompt=true;Client.QuickLogin=false;
+                if(!Store.Save())Notice="仅本次重置。设置保存失败，下次请先核对开关。";
+                break;
         }
     }
 }

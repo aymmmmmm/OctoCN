@@ -1,0 +1,35 @@
+<svg width="748" height="252" viewBox="0 0 748 252" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+  <title id="title">逐项辅助填写时的输入框和按键顺序</title>
+  <desc id="desc">先点账号框中央，鼠标停在框内并按 F8。再点密码框中央，先确认输入光标在密码框内，再按 F9。校准阶段不输入文字。</desc>
+  <defs>
+    <path id="pointer" d="M0 0 20 15l-10 1-6 8Z" fill="#f1f3f4" stroke="#171a1f" stroke-width="1.4" stroke-linejoin="round"/>
+  </defs>
+  <rect width="748" height="252" rx="12" fill="#1b2027"/>
+  <g font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif" font-size="20">
+    <text x="31" y="43" fill="#ffd393" font-weight="bold">游戏登录页示意</text>
+    <text x="717" y="43" fill="#c5cdd5" text-anchor="end" font-size="18">校准只记位置，填写时再操作一次</text>
+    <g fill="#101418" stroke="#a68751" stroke-width="1.5">
+      <rect x="98" y="70" width="287" height="58" rx="6"/>
+      <rect x="98" y="155" width="287" height="58" rx="6"/>
+    </g>
+    <g fill="#f6f6f7">
+      <text x="31" y="106">账号</text>
+      <text x="31" y="191">密码</text>
+    </g>
+    <path d="M118 87v24m0 61v24" stroke="#a7f0d2" stroke-width="3"/>
+    <use href="#pointer" x="241" y="97"/>
+    <use href="#pointer" x="241" y="182"/>
+    <path d="M394 99h26l-6-6m6 6-6 6m-20 79h26l-6-6m6 6-6 6" stroke="#bca070" stroke-width="2" stroke-linejoin="round" fill="none"/>
+    <g fill="#f8daaa">
+      <rect x="438" y="76" width="62" height="46" rx="8"/>
+      <rect x="438" y="161" width="62" height="46" rx="8"/>
+    </g>
+    <g text-anchor="middle" font-family="Consolas,monospace" font-size="26" font-weight="bold" fill="#1b2027">
+      <text x="469" y="108">F8</text>
+      <text x="469" y="193">F9</text>
+    </g>
+    <text x="521" y="106" fill="#f6f6f7">先点账号框中央</text>
+    <text x="521" y="178" fill="#f6f6f7">再点密码框中央</text>
+    <text x="521" y="207" fill="#a7f0d2" font-size="18">确认光标也在密码框内</text>
+  </g>
+</svg>

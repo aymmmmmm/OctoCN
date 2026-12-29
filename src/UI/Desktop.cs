@@ -48,7 +48,7 @@ internal sealed partial class Window : Form {
         }catch(Exception e){MessageBox.Show(e.Message,"OctoCN 5.7.0",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
     }
     Window(Hub hub){
-        data=hub;Text="无限 · OctoCN 5.7.0 实验版";
+        data=hub;Text="无限 · OctoCN 5.7.0 快捷登录预览版";
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None;
         StartPosition=FormStartPosition.CenterScreen;
@@ -77,7 +77,7 @@ internal sealed partial class Window : Form {
     }
     protected override void Dispose(bool disposing){
         if(disposing){
-            ReleaseKey();if(data.Book!=null)data.Book.EndSession();timer.Dispose();hide.Dispose();fields[1].Clear();
+            CancelQuick();ReleaseKey();if(data.Book!=null)data.Book.EndSession();timer.Dispose();hide.Dispose();fields[1].Clear();
             foreach(var box in fields.Concat(new[]{input,report}))box.Font.Dispose();
             view.Dispose();
         }
@@ -120,7 +120,7 @@ internal sealed partial class Window : Form {
         hovered=focused=down="";Cursor=Cursors.Default;Invalidate();Update();
     }
     void Switch(ClientProfile c){
-        requested=null;revision++;data.Select(c);data.Persist();
+        CancelQuick();requested=null;revision++;data.Select(c);data.Persist();
         if(data.Fresh)data.Page=1;
         if(c!=null){PollGame();if(data.Page==1)ScheduleScan();}
     }
@@ -146,10 +146,11 @@ internal sealed partial class Window : Form {
         return (bool)Invoke(new Func<bool>(()=>MessageBox.Show(this,message,Text,MessageBoxButtons.YesNo,
             MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes));
     }
-    async void Operate(string kind,bool auto=false,string export=null){
+    async void Operate(string kind,bool auto=false,string export=null,bool quick=false){
         if(data.Busy)return;
         revision++;
         var op=new TaskRunner(data,kind){Export=export};
+        quickLaunching=quick;
         data.Busy=true;data.Popup="busy";data.Message=kind=="play"?"正在请求官方组件启动…":"正在核对当前客户端…";
         data.Seconds=data.Percent=0;work.Restart();SyncView();
         try{
@@ -159,7 +160,10 @@ internal sealed partial class Window : Form {
                 data.Running=op.Started;data.GameState=op.Started?1:0;data.Zh=data.ConfigChinese();
                 data.Last=op.Started?(op.LaunchStage=="game-running"?"游戏已在运行":"游戏已启动，配置 "+data.ConfigLabel):"请查看启动详情";
                 if(op.Started){
-                    if(auto && data.SelectedHere && data.Prompt){
+                    if(quick){
+                        if(quickLaunching && data.QuickAllowed && op.GamePid>0)StartQuick(op.GamePid);
+                        else data.Notice="已取消快捷登录，请手动登录。";
+                    }else if(auto && data.SelectedHere && data.Prompt){
                         OfferWhenReady();
                         if(!data.Zh)data.Notice="未确认简中配置，仍可继续登录。";
                     }else data.Notice=data.Details;
@@ -176,7 +180,7 @@ internal sealed partial class Window : Form {
             data.Details=ex.Message;data.Popup="report";if(kind=="play")data.Last="启动未确认，请查看详情";
             data.InspectQuick();
         }finally{
-            data.Busy=false;work.Stop();SyncView();
+            quickLaunching=false;data.Busy=false;work.Stop();SyncView();
             if(kind!="play" && kind!="export")ScheduleScan();
         }
     }
@@ -207,8 +211,17 @@ internal sealed partial class Window : Form {
         fields[2].Text=row==null?"":row.Note;fields[3].Text=row==null?data.Filter:data.Client.Labels[id].Group;
         data.Remember=row!=null && row.Saved;data.Popup="edit";
     }
-    void Launch(bool manual){
+    void Launch(bool manual,bool doubleClick=false){
         if(!data.Ready){data.PopupList("clients");return;}
+        if(doubleClick && !data.Running && data.Fresh){
+            data.Page=1;data.Notice="请先安装中文，完成后再双击账号。";return;
+        }
+        if(doubleClick && data.QuickAllowed){
+            if(data.GameState==3){data.Notice="同目录存在多个游戏窗口，请手动登录。";return;}
+            if(!data.Store.IsCurrent()){data.Notice="客户端设置已变更，请重新打开助手。";return;}
+            Operate("play",quick:true);
+            return;
+        }
         if(data.Running){
             if(data.GameState==4){data.Notice="请先处理游戏弹窗，再准备填写。";return;}
             if(data.GameState==3){data.Notice="同目录存在多个游戏窗口，请手动登录。";return;}
@@ -220,14 +233,20 @@ internal sealed partial class Window : Form {
         Operate("play",!manual && data.SelectedHere);
     }
     void Run(string id){
+        ForgetClick();
         if(id=="" || data.Busy)return;
         if(id=="close"){Close();return;}
+        if(quickRequest!=null){
+            if(id!="cancel")return;
+            CancelQuick();data.Popup="";data.Notice="已停止后续操作，请核对游戏中的填写和提交结果。";SyncView();return;
+        }
+        if(id=="cancel")assistedPoint=null;
         if(id=="min"){WindowState=FormWindowState.Minimized;return;}
         if(id=="search"){requested=null;BeginInput();return;}
         EndInput();requested=null;data.Notice="";
         try{
             string[] p=id.Split(':');int n=p.Length>1?Int32.Parse(p[1]):0;
-            if(!data.Ready && new[]{"primary","manual","edit","add","patch","restore","check","prompt","calibrate","diagnose","defaults","rescan","export","reload"}.Contains(p[0])){
+            if(!data.Ready && new[]{"primary","manual","edit","add","patch","restore","check","prompt","quickSetting","calibrate","diagnose","defaults","rescan","export","reload"}.Contains(p[0])){
                 data.PopupList("clients");SyncView();return;
             }
             switch(p[0]){
@@ -255,7 +274,9 @@ internal sealed partial class Window : Form {
                 case "remember":data.Remember=!data.Remember;break;
                 case "askDelete":data.Popup="delete";break;
                 case "choose":if(data.Popup=="source" && n==1)Browse(true);else data.Action(id);break;
-                case "quick":data.Pick(n);Launch(false);break;
+                case "quick":
+                    if(data.Page!=0 || data.Popup!="" || !data.Visible.Skip(data.PageNum*4).Take(4).Contains(n))break;
+                    data.Pick(n);Launch(false,true);break;
                 case "primary":Launch(false);break;
                 case "manual":Launch(true);break;
                 case "calibrate":data.Zh=data.ConfigChinese();data.Popup="calibrate";break;

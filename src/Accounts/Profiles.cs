@@ -15,6 +15,8 @@ using System.Security.Cryptography;
     [DataMember] public List<Label> Labels=new List<Label>();
     [DataMember] public int[] Chinese,English;
     [DataMember] public bool Imported;
+    // Older profiles opt out automatically. Never inherit permission from Prompt.
+    [DataMember(EmitDefaultValue=false)] public bool QuickLogin;
     [DataContract] internal sealed class Label {
         [DataMember] public string Account,Group="";
         [DataMember] public bool Pin;
@@ -105,6 +107,11 @@ using System.Security.Cryptography;
             c.Font=font;c.Plugins=lines[2]=="yes";c.Maps=lines[3]=="yes";
             if(ClientFolders.Local(lines[4]))c.Art=lines[4];
         }catch(Exception){}
+    }
+    internal bool IsCurrent(){
+        if(Unavailable || stamp==null)return false;
+        var current=Read(FileName);
+        return current!=null && current.SequenceEqual(stamp);
     }
     internal bool Save(){
         if(Unavailable)return false;

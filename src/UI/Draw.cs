@@ -134,7 +134,7 @@ internal sealed partial class View : IDisposable {
         Box(1,1,W-3,H-3,6,0x202327,0x837456,0x191c20);
         Box(3,3,W-7,H-7,5,-1,0x464440);
         Fill(5,5,W-10,68,0x191c20);Fill(5,73,W-10,1,0x4e473a);
-        Pic("brand",12,3,68,68);T("无限",76,10,90,32,21,0xefdbb6,true);T("OctoCN 5.7.0",76,37,118,23,12,0xb4ac9e);
+        Pic("brand",12,3,68,68);T("无限",76,10,90,32,21,0xefdbb6,true);T("5.7.0 快捷预览",76,37,104,23,12,0xb4ac9e);
         for(int i=0;i<Hub.Titles.Length;i++){
             int x=182+i*109;
             bool hi=HitBox("tab:"+i,x,7,104,66),on=s.Page==i;

@@ -8,9 +8,9 @@ release=release_rec(out)
 plans=legacy_plans()
 previous=baseline()['5.6.7']
 check(set(previous['code']).issubset(release['code']),'production file removed')
-def packaged(folder,info):
+def packaged(folder,info,legacy=False):
     with zipfile.ZipFile(folder/info['zip']) as z:
-        check(z.testzip() is None and len(z.namelist())==2,'zip entries or crc')
+        check(z.testzip() is None and len(z.namelist())==(2 if legacy else 4),'zip entries or crc')
         blob=z.read(next(k for k in z.namelist() if k.endswith('.exe')))
         check(hashlib.sha256(blob).hexdigest()==info['exe_sha256'],'package')
         return blob
@@ -19,10 +19,13 @@ if os.environ.get('OCTOCN_ARCHIVE_567'):
     prior=Path(os.environ['OCTOCN_ARCHIVE_567']).resolve()
     archive_rec=release_rec(prior)
     check(all(archive_rec[k]==v for k,v in previous.items()),'5.6.7 release record')
-    origin=packaged(prior,archive_rec)
+    origin=packaged(prior,archive_rec,legacy=True)
     check(blob[release['stub']:]==origin[previous['stub']:],'5.6.7 payload bytes')
 check((out/Path(release['zip']).with_suffix('.exe')).read_bytes()==blob,'standalone not the same build')
 with zipfile.ZipFile(out/release['zip']) as z:
+    guide=DOCS/'guide'/'OctoCN-玩家图文指南.html'
+    check(z.read(guide.name)==guide.read_bytes(),'illustrated guide')
+    check(z.read('SHA256.txt').decode().split()==[release['exe_sha256'],Path(release['zip']).with_suffix('.exe').name],'included checksum')
     check(z.read('使用说明-5.7.0.txt')==(DOCS/'使用说明-5.7.0.txt').read_bytes(),'notes')
 def latest(label):
     return next(x for p in sorted(out.glob('run-'+label+'-*.json'),key=lambda f:f.stat().st_mtime,reverse=True)
@@ -43,14 +46,22 @@ check(hashlib.sha256(blob[release['stub']:]).hexdigest()==previous['payload_sha2
 check(release['contracts']=='PASS 46' and release['gui_runs']==0,'release verification')
 for k,v in release['code'].items():check(sha(code[k])==v,k)
 changed=sorted(n for n in release['code'] if release['code'][n]!=previous['code'].get(n))
-check(set(changed)==set('Launch.cs Window.cs Language.cs Install.cs Difference.cs Ownership.cs PlayEntry.cs LoginWindow.cs LoginTarget.cs Profiles.cs LoginStore.cs AccountsView.cs Draw.cs Hub.cs Guide.cs Pages.cs Session.cs Input.cs TaskRunner.cs Desktop.cs'.split()),'unexpected change')
-newcode='\n'.join(code[k].read_text('utf8') for k in ['LoginWindow.cs','LoginStore.cs','LoginTarget.cs','Input.cs','Desktop.cs','Profiles.cs'])
-for banned in ['Process.Start(', 'cmd.exe', 'Powershell.exe', 'svptr-install','-config ', 'Clipboard.', 'SetForegroundWindow',
+check(set(changed)==set('Launch.cs Window.cs Language.cs Install.cs Difference.cs Ownership.cs PlayEntry.cs LoginWindow.cs LoginTarget.cs Profiles.cs LoginStore.cs AccountsView.cs Draw.cs Hub.cs Guide.cs Pages.cs Session.cs Input.cs TaskRunner.cs Desktop.cs QuickLogin.cs QuickTarget.cs'.split()),'unexpected change')
+adapter=code['QuickTarget.cs'].read_text('utf8')
+check(adapter.count('SetForegroundWindow')==2 and
+      'if(!activated && foreground==owner && request.Active)' in adapter and
+      adapter.count('SetForegroundWindow(point.Window);')==1, 'only hand off the launcher to its selected game')
+check(adapter.count('submit.Invoke();')==1 and 'password.Current.IsPassword' in adapter and
+      'FinalCheck(expectedName);' in adapter and 'secret.Current.Value' not in adapter, 'guarded UI Automation')
+newcode='\n'.join(code[k].read_text('utf8') for k in ['LoginWindow.cs','LoginStore.cs','LoginTarget.cs','Input.cs','Desktop.cs','Profiles.cs','QuickLogin.cs'])
+check('SetForegroundWindow' not in newcode,'no other foreground changes')
+newcode+='\n'+adapter
+for banned in ['Process.Start(', 'cmd.exe', 'Powershell.exe', 'svptr-install','-config ', 'Clipboard.', 'PostMessage', 'keybd_event', 'mouse_event',
                'WriteProcessMemory', 'SendKeys', 'SendInput', 'SetCursorPos', 'GetAsyncKeyState', 'Config.wtf',
                'WM_KEYDOWN', 'VK_RETURN','DataProtectionScope.LocalMachine','HttpClient','WebRequest','WebClient']:
     check(banned.lower() not in newcode.lower(), 'unexpected call '+banned)
 check(newcode.count('SendMessageTimeoutW(')==2 and 'SendMessageTimeoutW(active.Window,0x102,' in newcode,'only targeted WM_CHAR')
-check(all(k in blob[:release['stub']] for k in [b'LoginBook',b'Window',b'Hub',b'Guide',b'Profiles',b'LoginSequence',b'LoginTarget',b'LoginState']),'login types')
+check(all(k in blob[:release['stub']] for k in [b'LoginBook',b'Window',b'Hub',b'Guide',b'Profiles',b'LoginSequence',b'LoginTarget',b'LoginState',b'QuickLogin',b'QuickForm']),'login types')
 header=blob[:release['stub']]
 check(not any(s in header for s in [b'LoginTests',b'Mock567',b'FixtureCommand',b'LocalPreferenceFixture.exe']),'tests in release')
 check(all(s in header for s in [b'ClientTextPreference',b'PreferForever',b'RequestOfficialLaunch',b'OfficialCommand',b'LaunchOfficial']),'direct launch path missing')
@@ -61,7 +72,7 @@ if upstream and (upstream/'production.json').is_file():
     digest=json.loads(record.read_bytes())['component'][0]['sha256']
     check(digest in code['ForeverLaunch.cs'].read_text('utf8'),'version reference')
 results={}
-for label,driver,entry in [('forever','LabForever567.cs','Installer'),('login','LabLogin.cs','LoginTests'),('unified','LabUnified.cs','UnifiedTests'),('dispatch','LabOfficial566.cs','Installer'),
+for label,driver,entry in [('forever','LabForever567.cs','Installer'),('login','LabLogin.cs','LoginTests'),('quick','LabQuickLogin.cs','QuickLoginTests'),('unified','LabUnified.cs','UnifiedTests'),('dispatch','LabOfficial566.cs','Installer'),
                            ('reuse','LabReuse.cs','Installer'),('entry','LabStandalone.cs','Installer')]:
     with stage('final-'+label) as (tmp,m):
         exe=build(tmp,m,CS_TESTS/driver,entry=entry,resources=(label=='entry'),dual_test=(label=='forever'))
@@ -86,7 +97,8 @@ for label,driver,entry in [('forever','LabForever567.cs','Installer'),('login','
         results[label]=m['result'].splitlines()
         print(label,results[label][-1],flush=True)
         if label=='forever':check(results[label][-1]=='TOTAL 188','preference and launch')
-        if label=='login':check(results[label][-1]=='TOTAL 72','login')
+        if label=='login':check(results[label][-1]=='TOTAL 75','login')
+        if label=='quick':check(results[label][-1]=='TOTAL 37','quick login')
         if label=='unified':check(results[label][-1].startswith('TOTAL ') and int(results[label][-1].split()[-1])>4000,'unified coverage')
         if label=='entry':check(results[label][-1]=='TOTAL 15','entry')
         if label=='dispatch':check(len(results[label])==7,'dispatch count')

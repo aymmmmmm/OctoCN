@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import subprocess
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
@@ -23,9 +24,15 @@ def check_layout(pin):
     for path in base['5.7.0']:
         check(path in files, 'Missing production input '+path)
     if pin:
-        diff = set(files).symmetric_difference(base['5.7.0'])
-        diff.update(path for path,p in files.items() if sha(p)!=base['5.7.0'].get(path))
-        check(not diff,'Drift from 5.7.0: '+str(sorted(diff)))
+        # Preserve the original release manifest intact. Only the reviewed
+        # launcher source delta belongs to the preview.
+        delta=json.loads((FIXTURES/'quick-login.json').read_bytes())
+        check(all(k.startswith(('src/UI/','src/Accounts/')) or k=='src/Launcher/Launch.cs'
+                  for k in delta),'Unexpected change outside the login preview')
+        expected={**base['5.7.0'],**delta}
+        diff=set(files).symmetric_difference(expected)
+        diff.update(path for path,p in files.items() if sha(p)!=expected.get(path))
+        check(not diff,'Drift from 5.7.0 quick sign-in preview: '+str(sorted(diff)))
     check(set(base['5.6.7']['code']) <= set(code), 'Earlier production module missing')
     check(sha(FIXTURES/'LoginStore567.cs')==base['5.6.7']['code']['LoginStore.cs'],'old account file changed')
     check(not list(ROOT.glob('[A-Z]*.cs')),'Legacy C# entry at repository root')
@@ -35,12 +42,13 @@ def check_layout(pin):
         if path.name.startswith('._'):
             continue
         ast.parse(path.read_text(encoding='utf8'),str(path))
-    for folder,names in [(CS_TESTS,['LabAccounts570','LabCommandFixture','LabContract','LabFaults',
+    for folder,names in [(CS_TESTS,['LabAccounts570','LabQuickLogin','LabCommandFixture','LabContract','LabFaults',
             'LabForever567','LabLogin','LabOfficial566','LabReuse','LabStandalone','LabText570',
             'LabUnified','R2Cases','R3Cases','SyntheticPhase']),
             (LUA_TESTS,['test556','test560','locale_model','lab_matrix','Dictionary565','host_cases','Host141'])]:
         for name in names:
             check((folder/(name+('.cs' if folder==CS_TESTS else '.lua'))).is_file(),'Missing test '+name)
+    subprocess.run([sys.executable,'-B',str(DOCS/'guide'/'render.py'),'--check'],check=True)
     english = ROOT / 'README.en.md'
     chinese = ROOT / 'README.md'
     for source, target in ((chinese, english), (english, chinese)):

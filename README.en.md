@@ -4,11 +4,11 @@
 
 OctoCN adds Simplified Chinese text to OctoWoW Forever. You can manage accounts and launch the game from the same desktop app. Installing the localization leaves the game closed until you choose to start it.
 
-**Experimental build** · Windows x64 · Forever 1.60.1.70938 prod20
+**Quick Sign-in preview source** · Windows x64 · Forever 1.60.1.70938 prod20
 
-**[Download for Windows x64](https://github.com/aymmmmmm/OctoCN/raw/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/OctoCN-5.7.0-Unified-Experimental-x64.exe)** · [SHA-256 checksum](https://github.com/aymmmmmm/OctoCN/blob/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/SHA256.txt) · [Player guide in Chinese](docs/使用说明-5.7.0.txt) · [Test report in Chinese](docs/5.7.0.md)
+**[Download the original 5.7.0 build for Windows x64](https://github.com/aymmmmmm/OctoCN/raw/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/OctoCN-5.7.0-Unified-Experimental-x64.exe)** · [SHA-256 checksum](https://github.com/aymmmmmm/OctoCN/blob/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/SHA256.txt) · [Illustrated guide in Chinese](docs/玩家图文指南.md) · [Offline guide](docs/guide/OctoCN-玩家图文指南.html) · [Test report in Chinese](docs/5.7.0.md)
 
-> Keep the previous installer and your restore backups. The download is the original 5.7.0 experimental build. The consolidated source has passed offline checks. Installation, restoration, sign-in and repeated launches still need verification on a live client.
+> Keep the previous installer and your restore backups. The download is the original 5.7.0 experimental build. Quick Sign-in is available only in the preview source and preview builds. Installation, restoration, sign-in and repeated launches still need verification on a live client.
 
 ![Offline preview of the desktop sign-in page with fictional accounts](docs/5.7.0/login.png)
 
@@ -31,7 +31,9 @@ OctoCN keeps existing Chinese fonts by default. It can use matching Chinese maps
 
 - Choose **手动登录** (Manual sign-in) to play without adding an account or calibrating the form. The desktop app also supports account groups, search, pinning and drag-to-reorder.
 - **在本机加密保存密码** saves a password locally in encrypted form for the current Windows user and client folder. With saving off, a newly entered password lasts for this session only. Versions 5.6.6, 5.6.7 and 5.7.0 share the same account records. Changes to those records affect all three versions.
-- Double-clicking an account requests a launch. To use assisted entry, calibrate each field first. Confirm the account field with **F8** and the password field with **F9**, then submit manually. Calibration records positions and cannot detect which field has focus. **Check that the cursor is in the password field before pressing F9.** If in doubt, cancel and type manually.
+- **Preview only** — Enable **双击快捷登录** in Settings for each client folder, then double-click an account row. A normal launch never submits a login. Handle age notices and verification prompts yourself.
+- With one game instance in the selected folder and a password available, the app attempts one submission only if it can identify the account field, protected password field and sign-in button on the foreground login page. It stops if another account is present or the target changes. Custom-drawn forms may require assisted or manual sign-in.
+- To use assisted entry, calibrate each field first. Confirm the account field with **F8** and the password field with **F9**, then submit manually. Calibration records positions and cannot detect which field has focus. **Check that the cursor is in the password field before pressing F9.** If in doubt, cancel and type manually.
 
 ## Check the active language
 

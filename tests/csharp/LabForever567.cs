@@ -134,6 +134,9 @@ internal sealed partial class Installer {
             if(label!="process-reopen")File.WriteAllText(cfg,EnglishConfig,Utf);
             var timer=Stopwatch.StartNew();
             try{app.PlaySelected(host);}finally{if(File.Exists(cfg))File.SetAttributes(cfg,FileAttributes.Normal);}
+            bool selectedGame=app.Stage=="game-started" || app.Stage=="game-running";
+            Need(selectedGame ? app.GamePid>0 && app.GamePid==host.Pid : app.GamePid==0,
+                 "only the selected game can be targeted: "+label);
             string note=app.Result+" "+app.launchStage+" "+app.launchReason+" "+app.preference;
             bool success=new[]{"current566","next567","current570","alternate","second-launch","process-first","process-reopen"}.Contains(label);
             bool unavailable=new[]{"blocked","malformed","missing-file"}.Contains(label);

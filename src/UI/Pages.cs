@@ -64,16 +64,17 @@ internal sealed partial class View {
     }
     void Preferences(){
         T("设置",Left,91,144,36,19,White,true);
+        Ghost("link:0","管理账号",486,89,106,38);
         Ghost("paths","管理客户端",604,89,122,38);
-        Row(140,"启动后提醒填写账号",s.Prompt?"选账号启动后询问是否辅助填写。逐项确认，最后手动登录。":"关闭提醒后仍可点「准备填写」。",4);
+        Row(140,"启动后提醒填写账号",s.Prompt?"普通启动后提醒逐项填写。双击快捷登录单独设置。":"关闭提醒后仍可点「准备填写」。",4);
         LabeledToggle("prompt",s.Prompt,160);
         Row(204,"登录校准",s.Lang+(s.Layout!=null?"  已校准 "+s.Layout.Size.Width+" × "+s.Layout.Size.Height+"。缩放变化后请重新校准。":"  尚未校准。手动登录可跳过。"),5);
         Button("calibrate",s.Layout!=null?"重新校准":"开始校准",610,217,108);
-        Row(268,"账号与密码","在「编辑」中选择是否加密保存密码。每个客户端分别管理。",9);
-        Ghost("link:0","管理账号",621,281,106,35);
+        Row(268,"双击快捷登录",s.Client.QuickLogin?"仅当前客户端。识别登录控件后提交一次，否则转为辅助。":"仅在双击账号时尝试填写并登录。每个客户端单独开启。",4);
+        LabeledToggle("quickSetting",s.Client.QuickLogin,288);
         Row(332,"启动诊断","查看最近启动、配置回读、汉化状态或导出本地诊断。",7,false);
         Button("diagnose","查看详情",610,345,108);
-        Status("log","本机设置","重置会开启提醒并清除校准，保留账号");
+        Status("log","本机设置","重置将关闭快捷登录并清除校准");
         Button("defaults","重置登录设置",568,430,150);
     }
 }

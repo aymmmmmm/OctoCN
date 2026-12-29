@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>{{TITLE}}</title>
+<style>
+:root { --ink:#202c39; --muted:#546170; --line:#d9e0e4; --gold:#885614; --link:#176859; }
+* { box-sizing:border-box }
+body { margin:0; background:#f4f5f5; color:var(--ink); font:17px/1.85 "Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif; overflow-wrap:anywhere }
+a { color:var(--link); text-underline-offset:4px }
+a:hover { color:var(--gold) }
+a:focus-visible { outline:3px solid #2c8d79; outline-offset:3px }
+header { background:#19232d; color:#fff; border-top:5px solid #dbad63 }
+.wrap { width:min(1120px,94%); margin:auto }
+header .wrap { padding:40px 0 36px }
+header b { color:#efc983; font-size:14px; letter-spacing:.15em }
+h1,h2,h3 { text-wrap:balance; line-height:1.4; letter-spacing:.01em }
+h1 { margin:.23em 0 .32em; font-size:clamp(1.7rem,4vw,2.75rem) }
+header p { margin:0; color:#c7d0dc; font-size:16px }
+.layout { display:grid; grid-template-columns:minmax(218px,1fr) minmax(0,820px); gap:clamp(18px,3.5vw,48px); align-items:start; padding:32px 0 }
+nav { position:sticky; top:20px; padding:12px 0; font-weight:600 }
+nav a { display:flex; gap:14px; align-items:baseline; padding:.65em 0; border-bottom:1px solid var(--line); color:var(--ink); font-size:16px; text-decoration:none }
+nav span,small { color:var(--gold); font:600 14px/1.4 Consolas,monospace; letter-spacing:.08em }
+nav a:last-child { color:var(--link); border:none; padding-top:1.5em }
+main { background:white; padding:25px clamp(18px,3vw,36px) 36px; border:1px solid #e0e5e8; border-radius:12px }
+main>p:first-child { margin-top:0; font-size:18px }
+section { scroll-margin-top:20px; border-top:1px solid var(--line); padding-top:26px; margin-top:36px }
+h2 { font-size:clamp(1.32rem,2.6vw,1.7rem); display:flex; align-items:center; gap:14px; margin:0 0 16px }
+small { font-size:17px; padding:.25em .55em; background:#f7eedc; border-radius:5px }
+h3 { font-size:1.18em; margin:1.25em 0 .4em; color:#14594f }
+p,ol { margin:.7em 0 }
+ol { padding-left:1.8em }
+li { padding-left:.35em; margin:.5em 0 }
+li::marker { color:var(--gold); font-weight:700 }
+strong { color:#172b3d }
+code { font-family:Consolas,"SFMono-Regular",monospace; border:1px solid #dfe5ea; padding:.06em .27em; border-radius:5px; background:#f4f7f8; color:#183b49; font-size:.96em }
+aside { background:#fcf5e7; border-left:4px solid #b77924; color:#563b16; padding:14px 18px; margin:1.2em 0; border-radius:0 8px 8px 0 }
+figure { margin:1.4em 0 }
+img { width:100%; height:auto; display:block; border-radius:9px }
+figcaption { margin:10px 0; color:var(--muted); font-size:15px; line-height:1.65 }
+figcaption b { color:#3a4757; margin-right:.65em }
+table { border-collapse:collapse; width:100%; font-size:16px; line-height:1.75; margin:1em 0 }
+th,td { text-align:left; vertical-align:top; padding:11px 13px; border-bottom:1px solid var(--line) }
+th:first-child { width:32% }
+thead th { background:#eef2f3 }
+footer { text-align:center; padding:8px 0 40px }
+@media (max-width:900px) {
+  .layout { display:block; padding-top:8px }
+  nav { position:static; display:grid; grid-template-columns:1fr 1fr; column-gap:5%; margin-bottom:12px }
+  nav a { gap:8px; line-height:1.55 }
+  nav a:last-child { display:none }
+}
+@media (max-width:580px) {
+  body { font-size:16px }
+  .wrap { width:100% }
+  header .wrap { padding:26px 17px }
+  header p { font-size:14px }
+  nav { padding:10px 12px; column-gap:12px }
+  nav a { font-size:14px; gap:5px }
+  nav span { font-size:12px }
+  main { border-radius:0; padding:20px 16px }
+  main>p:first-child { font-size:16px }
+  table { font-size:15px }
+  td,th { padding:8px 6px }
+  figure { margin:1.2em -10px }
+  figcaption { padding:0 10px; font-size:14px }
+  aside { padding:12px }
+  footer { padding:10px }
+}
+@media print {
+  @page { margin:15mm }
+  body,main,header { background:white; color:black; font-size:11pt }
+  header { border-top:none }
+  header p,header b { color:black; font-size:10pt }
+  .wrap,main,.layout,header .wrap { width:100%; margin:0; padding:0; border:none; display:block }
+  nav,footer { display:none }
+  p,li,th,td,figcaption,main>p:first-child { font-size:11pt }
+  h2,h3 { break-after:avoid }
+  figure,tr,li,aside { break-inside:avoid }
+  figure img { max-width:154mm; margin:auto }
+}
+</style>
+</head>
+<body id="top">
+<header><div class="wrap">
+<b>5.7.0　/　原版与快捷登录预览版</b>
+<h1>{{TITLE}}</h1>
+<p>{{PLATFORM}}</p>
+</div></header>
+<div class="wrap layout">
+<nav aria-label="按任务跳转">
+{{NAV}}
+<a href="#top">↑　回到页首</a>
+</nav>
+<main>
+{{BODY}}
+</main>
+</div>
+<footer><a href="#top">↑　回到页首</a></footer>
+</body>
+</html>

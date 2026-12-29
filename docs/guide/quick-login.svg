@@ -1,0 +1,40 @@
+<svg width="748" height="382" viewBox="0 0 748 382" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+  <title id="title">快捷登录预览版的三种结果</title>
+  <desc id="desc">确认目录，开启双击快捷登录，双击账号。条件齐全时只尝试一次。无法识别控件时按提示逐项填写。同目录多窗口或账号不一致时不要继续，先核对。</desc>
+  <defs>
+    <path id="arrow" d="M0 0h24l-7-7m7 7-7 7" fill="none" stroke="#aebbc6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  </defs>
+  <rect width="748" height="382" rx="12" fill="#1b2027"/>
+  <g font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif" font-size="20">
+    <g fill="#ffe0a6" font-weight="bold">
+      <text x="32" y="48">核对客户端</text>
+      <text x="224" y="48">开启「双击快捷登录」</text>
+      <text x="545" y="48">双击账号行</text>
+    </g>
+    <use href="#arrow" x="163" y="41"/>
+    <use href="#arrow" x="483" y="41"/>
+    <text x="32" y="88" fill="#dbe1e8" font-size="19">让游戏停在前台登录页。遇到适龄提示或验证码，请自己处理。</text>
+    <path d="M32 109h684m-684 90h684m-684 90h684" stroke="#414b57"/>
+    <g fill="#f7f8fa">
+      <text x="32" y="148">窗口唯一，有可用密码</text>
+      <text x="32" y="178">三个控件都能识别</text>
+      <text x="32" y="238">登录框无法识别</text>
+      <text x="32" y="268">或账号没有可用密码</text>
+      <text x="32" y="328">同一目录打开了多个窗口</text>
+      <text x="32" y="358">或登录页上已有另一个账号</text>
+    </g>
+    <use href="#arrow" x="350" y="155"/>
+    <use href="#arrow" x="350" y="245"/>
+    <use href="#arrow" x="350" y="335"/>
+    <g font-weight="bold">
+      <text x="417" y="148" fill="#a7f0d2">尝试登录一次</text>
+      <text x="417" y="238" fill="#ffe0a6">按提示辅助填写</text>
+      <text x="417" y="328" fill="#ffb8a8">先停下来核对</text>
+    </g>
+    <g fill="#dbe1e8" font-size="18">
+      <text x="417" y="178">不自动重试，等待游戏返回结果</text>
+      <text x="417" y="268">缺少密码时自己输入，手动提交</text>
+      <text x="417" y="358">确认窗口和账号后手动登录</text>
+    </g>
+  </g>
+</svg>

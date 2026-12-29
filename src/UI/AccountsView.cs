@@ -55,11 +55,11 @@ internal sealed partial class View {
             T((s.PageNum+1)+" / "+pages,61,366,65,36,13,Soft,false,1);
             if(s.PageNum+1<pages)Icon("right",139,384,HitBox("next",122,366,34,36)?Gold:Soft);
         }
-        T(s.Running?"选择账号后，到登录页按提示填写。":"双击启动  ·  点星号置顶  ·  拖动排序",pages>1?175:Left,364,380,39,13,Dim);
+        T(s.Client.QuickLogin?"双击快捷登录  ·  单击选中后可辅助填写":s.Running?"选择账号后，到登录页按提示填写。":"双击启动  ·  点星号置顶  ·  拖动排序",pages>1?175:Left,364,380,39,13,Dim);
         bool ch=HitBox("calibrate",582,365,137,38);
         Icon("cal",622,384,ch?Gold:Soft);T("登录校准",638,364,81,39,13,ch?Gold:Soft,false,1);
         if(s.Running)Status("diagnose",s.GameState==2?"登录页已就绪":s.GameState==3?"同目录有多个窗口":s.GameState==4?"游戏弹窗待处理":"游戏正在运行",
-            s.GameState==2?"每次填写需确认，最后自行提交":s.GameState==3?"请手动登录":s.GameState==4?"关闭弹窗后再准备填写":"暂未确认登录页，可手动登录",s.GameState<3);
+            s.GameState==2?(s.Client.QuickLogin?"双击快捷登录，或点准备填写":"每次填写需确认，最后自行提交"):s.GameState==3?"请手动登录":s.GameState==4?"关闭弹窗后再准备填写":"暂未确认登录页，可手动登录",s.GameState<3);
         else Status("link:1",s.Status,s.Fresh?"安装不会启动游戏":!s.Ready?"请先添加客户端":s.Mode==EntryMode.Active?"启动时优先使用简体中文":"点击查看汉化管理",s.Mode==EntryMode.Active || s.Mode==EntryMode.Upgrade);
         if(!s.Running && s.Ready)Ghost("manual","手动登录",416,424,112,48,Soft);
         Primary("primary",s.LaunchAction);
@@ -124,14 +124,22 @@ internal sealed partial class View {
             case "delete":Ask("删除账号","确认删除这个账号及已保存密码？","只影响当前客户端，删除后需要重新添加。","delete","删除");break;
             case "restore":Ask("还原英文","退出游戏和启动器后还原，保留账号和校准。",s.Root,"yesRestore","还原英文");break;
             case "again":Ask("重新安装","按当前选项重新安装中文。请先退出游戏。",s.Root,"yesInstall","确认安装");break;
-            case "reset":Ask("重置登录设置","开启填写提醒，清除当前客户端的中英文校准。","保留账号和汉化设置。","defaults","重置");break;
+            case "quickOptIn":Ask("开启双击快捷登录？","仅对此客户端生效。双击将尝试提交一次。","有弹窗请自行处理。无法识别控件时改用辅助填写。","enableQuick","确认开启");break;
+            case "quickWait":
+                Frame("双击快捷登录",264);
+                T("本次账号　"+Mask(s.Selected.Name),178,204,392,39,15,Gold,true);
+                T("请将游戏切到前台，自行处理适龄提示和验证。",178,249,392,28,13,White);
+                T("识别后仅提交一次，无法识别可辅助填写。剩余 "+s.Seconds+" 秒",178,277,392,28,13,Soft);
+                Button("cancel","取消",461,339,108);break;
+            case "reset":Ask("重置登录设置","关闭快捷登录，开启提醒并清除中英文校准。","保留账号和汉化设置。","defaults","重置");break;
             case "confirm":Ask("准备填写",s.Selected==null?"请选择账号":"本次账号　"+Mask(s.Selected.Name),
                  s.Layout==null?"首次使用须先校准。校准不会输入任何文字。":s.Selected!=null && !s.Selected.Available?"只填写账号。密码请手动输入，最后手动登录。":"清空两框。填写前核对焦点，密码可能因焦点错误而外露。","approve",s.Layout==null?"开始校准":"确认填写","手动填写");break;
             case "calibrate":Ask("校准登录框","请先进入登录页。校准只记录位置，不输入文字。","依次点账号框和密码框中央，分别按 F8、F9。","learn","开始校准");break;
             case "sequence":
                 Frame("登录助手",264);
                 T(s.Message,178,204,392,39,15,Gold,true);
-                T("切回游戏登录页，光标放在指定框中央并保持鼠标不动。",178,249,392,28,13,White);
+                T(s.Message.StartsWith("校准")?"校准只记录位置，请按提示点击并保持鼠标不动。":
+                    s.Message.Contains("F9")?"先确认输入光标在密码框中，再按 F9。":"先清空两框。点击账号框中央，保持鼠标不动。",178,249,392,28,13,White);
                 T("先核对焦点再按键。不会自动提交。剩余 "+s.Seconds+" 秒。",178,277,392,28,13,Soft);
                 Button("cancel","取消",461,339,108);break;
             case "busy":

@@ -64,6 +64,7 @@ internal static class UnifiedTests {
         h=new Hub(profiles,"package");h.Select(c);
         Must(h.Zh && h.Layout.Size.Width==1366 && h.Selected.Saved && h.Prompt,"5.6 login data");
         Must(h.Fresh && h.Ready && h.Client.Labels.Count==1,"quick discovery");
+        Must(!c.QuickLogin && !alt.QuickLogin && !h.QuickAllowed,"no automatic opt-in on import");
         var before=File.ReadAllBytes(h.Book.FileName);
         h.Select(alt);Must(h.Book.Entries.Count==0 && h.Selected==null && h.Layout==null,"switch isolation");
         h.Select(c);Must(File.ReadAllBytes(h.Book.FileName).SequenceEqual(before),"nonmutating import");
@@ -113,6 +114,15 @@ internal static class UnifiedTests {
         Action("choose:2");Action("maps");Action("addons");Must(h.Changed && h.PatchAction=="应用更改","option state");
         Action("recommend");Must(!h.Changed,"defaults");h.Notice="";
         Action("tab:2");Paint("Settings");Action("prompt");Must(!h.Prompt,"optional reminder");
+        Action("quickSetting");Must(h.Popup=="quickOptIn" && !h.Client.QuickLogin,"explicit permission");
+        Action("cancel");Must(!h.Client.QuickLogin,"decline");
+        Action("quickSetting");Action("enableQuick");
+        Must(h.Client.QuickLogin && !other.QuickLogin && !h.QuickAllowed,"only the chosen client, only on login page");
+        Must(Profiles.Load(home).Find(a).QuickLogin && h.Store.IsCurrent(),"opt-in persisted");
+        Action("tab:0");Must(h.QuickAllowed,"visible selection");
+        h.Input("absent-player");Must(!h.QuickAllowed,"never use hidden account");h.Action("clear");
+        h.Popup="quickWait";h.Seconds=90;Paint();h.Action("cancel");h.Notice="";
+        Action("tab:2");Action("quickSetting");Must(!h.Client.QuickLogin,"disable quick login");
         Action("tab:3");Paint("Help");Must(Guide.All.Length==10 && Guide.All.All(x=>x.Lines.Length==12),"guide coverage");
         foreach(var size in new[]{new Size(1366,768),new Size(1920,1080),new Size(2560,1440),new Size(3440,1440)})
         foreach(var zoom in new[]{1f,1.25f,1.5f,2f}){

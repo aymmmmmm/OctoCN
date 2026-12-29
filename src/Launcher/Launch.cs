@@ -85,16 +85,20 @@ internal sealed partial class Installer {
     // Only an explicit launch command can reach this method. An install,
     // inspection or restore never starts a process, even after a failure.
     internal string Stage {get{return launchStage;}}
+    internal int GamePid {get;private set;}
     internal string Preference {get{return preference;}}
     string launchStage,launchReason,preference;
     long preferenceMs;
     internal bool CanOfferAssistant {get{return Started || launchStage=="official-running" || launchStage=="game-running";}}
     internal bool LanguageNotice {get{return launchStage=="game-started" && preference!="wrote-zhCN" && preference!="already-zhCN";}}
     internal void PlaySelected(PlayHost host){
-        Started=false;
+        Started=false;GamePid=0;
         launchStage="preflight";launchReason="none";preference="not-requested";preferenceMs=0;
         var watch=Stopwatch.StartNew();
-        try{PlayCore(host);}
+        try{
+            PlayCore(host);
+            if(launchStage=="game-running" || launchStage=="game-started")GamePid=host.Pid;
+        }
         finally{
             watch.Stop();
             try{

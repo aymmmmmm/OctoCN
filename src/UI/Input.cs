@@ -5,6 +5,17 @@ using System.Drawing;
 using System.Windows.Forms;
 
 internal sealed partial class Window {
+    // All rows are custom drawn in the same HWND. A Windows double-click
+    // alone cannot prove that both releases belong to the same account.
+    string clickedRow="";
+    LoginBook clickedBook;
+    ClientProfile clickedClient;
+    LoginBook.Entry clickedEntry;
+    bool doublePress;
+    void ForgetClick(){
+        clickedRow="";clickedBook=null;clickedClient=null;clickedEntry=null;doublePress=false;
+    }
+    protected override void OnDeactivate(EventArgs e){ForgetClick();base.OnDeactivate(e);}
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
         if(dragging){
@@ -24,15 +35,16 @@ internal sealed partial class Window {
     protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hovered="";Invalidate();}
     protected override void OnMouseDown(MouseEventArgs e){
         base.OnMouseDown(e);
-        if(e.Button!=MouseButtons.Left || data.Busy)return;
+        if(e.Button!=MouseButtons.Left || data.Busy){ForgetClick();return;}
         Point p=Logical(e.Location);string id=view.At(p);
+        if(e.Clicks!=2 || id!=clickedRow)ForgetClick();
+        doublePress=e.Clicks==2 && clickedRow!="" && id==clickedRow;
         if(id!="search")EndInput();
         focused="";
         if(id=="" && p.Y<73 && data.Popup==""){
             dragFrom=Cursor.Position;windowFrom=Location;dragging=true;Capture=true;return;
         }
         down=id;accountFrom=e.Location;
-        if(e.Clicks==2 && id.StartsWith("pick:")){Run("quick:"+id.Substring(5));return;}
         Invalidate();
     }
     protected override void OnMouseUp(MouseEventArgs e){
@@ -42,22 +54,38 @@ internal sealed partial class Window {
         if(dragging){dragging=false;Capture=false;return;}
         string dest=view.At(Logical(e.Location));
         if(data.Drag>=0){
+            ForgetClick();
             int from=data.Drag;data.Drag=-1;
             if(dest.StartsWith("pick:") && data.Popup=="" && data.Page==0)data.Reorder(from,int.Parse(dest.Substring(5)));
             SyncView();return;
         }
-        if(action!="" && dest==action)Run(action);else Invalidate();
+        if(action=="" || dest!=action){ForgetClick();Invalidate();return;}
+        if(!action.StartsWith("pick:")){Run(action);return;}
+        int row=int.Parse(action.Substring(5));
+        if(!data.Visible.Skip(data.PageNum*4).Take(4).Contains(row)){ForgetClick();return;}
+        if(doublePress && clickedRow==action && clickedBook==data.Book && clickedClient==data.Client &&
+           clickedEntry==data.Selected && clickedEntry==data.Entry(row)){
+            Run("quick:"+row);return;
+        }
+        Run(action);
+        clickedRow=action;clickedBook=data.Book;clickedClient=data.Client;clickedEntry=data.Selected;
     }
     protected override void OnMouseCaptureChanged(EventArgs e){
         base.OnMouseCaptureChanged(e);
         if(!Capture){dragging=false;if(data!=null)data.Drag=-1;}
     }
     protected override void OnMouseWheel(MouseEventArgs e){
-        base.OnMouseWheel(e);
+        ForgetClick();base.OnMouseWheel(e);
         if(data.Popup=="" && data.Page==0 && data.Visible.Count>4 && data.Drag<0)Run(e.Delta>0?"prev":"next");
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys keyData){
-        if(data.Busy)return true;
+        ForgetClick();
+        if(data.Busy){
+            if(keyData==Keys.Escape && quickLaunching){
+                quickLaunching=false;data.Message="已取消快捷登录，等待官方启动完成。";Invalidate();
+            }
+            return true;
+        }
         if(keyData==Keys.Escape){
             if(data.Popup!="")Run("cancel");
             else if(input.Visible){EndInput();focused="";Invalidate();}

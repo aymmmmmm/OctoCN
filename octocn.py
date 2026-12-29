@@ -20,7 +20,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     check = commands.add_parser('check', help='check the tree without starting Windows tools')
-    check.add_argument('--baseline', action='store_true', help='require the exact 5.7.0 production inputs')
+    check.add_argument('--baseline', action='store_true', help='verify original inputs plus the pinned quick sign-in preview delta')
     check.add_argument('--resources', action='store_true', help='also verify local language and history inputs')
     for action in ('build', 'verify', 'recovery'):
         sub = commands.add_parser(action, help={'build':'compile and run release contracts',
@@ -45,6 +45,8 @@ def main():
             parser.error('Set '+key+' to a local data directory before building')
     if args.command == 'verify':
         execute(ROOT/'tests'/'check_tree.py','--resources')
+    elif args.command == 'build' and args.package:
+        execute(ROOT/'tests'/'check_tree.py')
     if args.out:
         out = args.out.resolve()
         out.mkdir(exist_ok=False,parents=True)

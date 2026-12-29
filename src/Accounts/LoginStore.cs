@@ -67,7 +67,7 @@ internal sealed class LoginBook {
         try{return ProtectedData.Protect(raw,entropy,DataProtectionScope.CurrentUser);}
         finally{Array.Clear(raw,0,raw.Length);}
     }
-    // Call only for an explicitly confirmed, single password field.
+    // One confirmed F9 field or one opt-in double-click on a verified password control.
     internal void WithSecret(Entry entry,Action<char[]> use){
         Require(Entries.Contains(entry) && entry.Available);
         var latest=ReadBytes();

@@ -1,0 +1,33 @@
+<svg width="748" height="307" viewBox="0 0 748 307" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+  <title id="title">在设置第三行开启双击快捷登录</title>
+  <desc id="desc">预览版设置示意。在登录校准下方找到双击快捷登录，打开右侧开关，在确认窗口点确认开启。第一行的启动后提醒填写账号与快捷登录相互独立。</desc>
+  <rect width="748" height="307" rx="12" fill="#1b2027"/>
+  <g font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif" font-size="18" fill="#edf2f4">
+    <g fill="#ffd48c" font-size="20" font-weight="bold">
+      <text x="24" y="41">1　设置 · 找到第三行</text>
+      <text x="430" y="41">2　确认当前客户端</text>
+    </g>
+    <g fill="#232a31" stroke="#52606c">
+      <rect x="23" y="65" width="346" height="217" rx="8"/>
+      <rect x="425" y="65" width="302" height="217" rx="8"/>
+    </g>
+    <path d="M42 119H350M42 172H350M42 227H350M445 119H707" stroke="#52606c"/>
+    <rect x="32" y="174" width="328" height="51" rx="6" fill="#3a342b" stroke="#ffd48c" stroke-width="2"/>
+    <text x="46" y="99">启动后提醒填写账号</text>
+    <text x="46" y="152">登录校准</text>
+    <text x="46" y="206" font-weight="bold" fill="#ffd48c">双击快捷登录</text>
+    <text x="46" y="259">启动诊断</text>
+    <text x="211" y="206" font-size="16" fill="#f6e1bc">已关闭</text>
+    <text x="345" y="99" text-anchor="end" fill="#adbcc9" font-size="16">普通提醒</text>
+    <rect x="273" y="186" width="69" height="27" rx="13.5" fill="#171a1f" stroke="#c0ae90"/>
+    <circle cx="287" cy="199.5" r="10" fill="#d1d5da"/>
+    <path d="M311 198 331 213l-10 1-6 8Z" fill="#fff" stroke="#171a1f" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M379 199h34l-9-9m9 9-9 9" fill="none" stroke="#ffd48c" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="448" y="100" font-weight="bold" fill="#ffd48c">开启双击快捷登录？</text>
+    <text x="448" y="153">仅对此客户端生效。</text>
+    <text x="448" y="183">双击将尝试提交一次。</text>
+    <rect x="567" y="211" width="137" height="48" rx="6" fill="#88261b" stroke="#ffd48c" stroke-width="2"/>
+    <text x="635" y="242" text-anchor="middle" fill="#ffe0a6" font-weight="bold">确认开启</text>
+    <text x="477" y="242" fill="#c3cbd3">取消</text>
+  </g>
+</svg>
