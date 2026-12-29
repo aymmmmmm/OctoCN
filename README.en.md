@@ -1,0 +1,67 @@
+# OctoCN 5.7.0
+
+[简体中文](README.md) · **English**
+
+OctoCN adds Simplified Chinese text to OctoWoW Forever. You can manage accounts and launch the game from the same desktop app. Installing the localization leaves the game closed until you choose to start it.
+
+**Experimental build** · Windows x64 · Forever 1.60.1.70938 prod20
+
+**[Download for Windows x64](https://github.com/aymmmmmm/OctoCN/raw/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/OctoCN-5.7.0-Unified-Experimental-x64.exe)** · [SHA-256 checksum](https://github.com/aymmmmmm/OctoCN/blob/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/SHA256.txt) · [Player guide in Chinese](docs/使用说明-5.7.0.txt) · [Test report in Chinese](docs/5.7.0.md)
+
+> Keep the previous installer and your restore backups. The download is the original 5.7.0 experimental build. The consolidated source has passed offline checks. Installation, restoration, sign-in and repeated launches still need verification on a live client.
+
+![Offline preview of the desktop sign-in page with fictional accounts](docs/5.7.0/login.png)
+
+## Install, update or restore
+
+The desktop app uses Chinese labels. Match the labels below to the controls on screen.
+
+| Situation | What to do |
+|---|---|
+| First installation | Let the official update finish. Close the game and launcher. Select the local folder containing both `Data` and `_forever_`. The full path must be at most 112 characters. Open **汉化管理** (Localization) and click **安装中文** (Install Chinese). |
+| Already using 5.6.6 or 5.6.7 with both language branches | Try launching with the 5.7.0 app. To update the desktop shortcut, close the game and launcher, then upgrade under **汉化管理**. |
+| The game updated or Chinese text looks wrong | Click **检查文件** (Check files) and follow the repair or update prompt. Keep your restore backups. |
+| Return to English | Close the game and launcher, select the same client folder, and click **还原英文** (Restore English) under **汉化管理**. |
+
+OctoCN keeps existing Chinese fonts by default. It can use matching Chinese maps and loading screens from a local Battle.net installation. A first-time installation can proceed with text alone. If an upgrade would lose installed artwork, OctoCN keeps the previous installation. Restore access to the artwork source or explicitly disable the option before applying the change.
+
+![Offline preview of the localization settings](docs/5.7.0/localization.png)
+
+## Sign-in and accounts
+
+- Choose **手动登录** (Manual sign-in) to play without adding an account or calibrating the form. The desktop app also supports account groups, search, pinning and drag-to-reorder.
+- **在本机加密保存密码** saves a password locally in encrypted form for the current Windows user and client folder. With saving off, a newly entered password lasts for this session only. Versions 5.6.6, 5.6.7 and 5.7.0 share the same account records. Changes to those records affect all three versions.
+- Double-clicking an account requests a launch. To use assisted entry, calibrate each field first. Confirm the account field with **F8** and the password field with **F9**, then submit manually. Calibration records positions and cannot detect which field has focus. **Check that the cursor is in the password field before pressing F9.** If in doubt, cancel and type manually.
+
+## Check the active language
+
+**启动无限** (Launch Forever) uses the 5.6.7 launch flow. With both language branches installed and the expected official components available, OctoCN requests a launch and tries to restore Simplified Chinese text while keeping your voice settings. If prompted, use the official launcher. If the result is unclear, check whether the game is already running before trying again.
+
+**设置 → 启动诊断** (Settings → Launch diagnostics) shows the configuration readback. After entering the game with a character, run `/run print(GetLocale())` in chat. Exit completely and repeat from the same launch entry. Both runs should return `zhCN`.
+
+## Reporting a problem
+
+Include your game build, OctoCN version, steps to reproduce and the actual result. Redact account details in screenshots. Keep passwords, sign-in records, private settings and full diagnostic logs out of public reports.
+
+## Development and compatibility
+
+This repository maintains a single 5.7.0 source tree. Preserve compatibility with existing installation records, language resources and local account formats. The [build guide](docs/build.md), [integration checklist](docs/integration.md) and [changelog](CHANGELOG.md) are in Chinese.
+
+| Location | Responsibility |
+|---|---|
+| [Core](src/Core/) | CASC, native assets, data tables and integrity checks |
+| [Installer](src/Installer/) | Installation, updates, restoration, migration and interruption recovery |
+| [Localization](src/Localization/) | Language branches, scripts, fonts, translations and tooltips |
+| [Launcher](src/Launcher/) | Official launch flow, settings readback and shortcuts |
+| [Accounts](src/Accounts/) | Client profiles, sign-in records and input target checks |
+| [UI](src/UI/) | Windows, pages, interactions and background tasks |
+| [assets](assets/) · [data](data/) | Embedded artwork, resource indexes and input checksums |
+| [tools](tools/) · [tests](tests/) | Build tools, offline tests and compatibility fixtures |
+
+Run this check from the repository root to verify the 59 production inputs against the original 5.7.0 build. It works without a game client.
+
+```sh
+python -B octocn.py check --baseline
+```
+
+The full Windows offline suite runs with `python -B octocn.py verify`. It requires the private dictionaries, resource package and historical test data listed in the [build guide](docs/build.md). Keep those inputs, account data, test outputs and executable files out of source commits.

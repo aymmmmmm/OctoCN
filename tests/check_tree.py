@@ -41,7 +41,11 @@ def check_layout(pin):
             (LUA_TESTS,['test556','test560','locale_model','lab_matrix','Dictionary565','host_cases','Host141'])]:
         for name in names:
             check((folder/(name+('.cs' if folder==CS_TESTS else '.lua'))).is_file(),'Missing test '+name)
-    for path in [ROOT/'README.md',ROOT/'CHANGELOG.md',*DOCS.glob('*.md')]:
+    english = ROOT / 'README.en.md'
+    chinese = ROOT / 'README.md'
+    for source, target in ((chinese, english), (english, chinese)):
+        check(f']({target.name})' in source.read_text(encoding='utf8'), 'Missing language switch in '+source.name)
+    for path in [chinese,english,ROOT/'CHANGELOG.md',*DOCS.glob('*.md')]:
         if path.name.startswith('._'):
             continue
         for url in re.findall(r'\]\(([^)]+)\)',path.read_text(encoding='utf8')):
