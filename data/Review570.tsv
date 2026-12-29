@@ -1,0 +1,73 @@
+table	id	column	scope	english	previous	chinese
+ItemSearchName	2371	0	both	Battered Leather Belt	破碎的皮靴	破碎的皮腰带
+ItemSearchName	2373	0	both	Battered Leather Boots	破碎的皮护腕	破碎的皮靴
+ItemSearchName	2374	0	both	Battered Leather Bracers	破碎的皮披风	破碎的皮护腕
+ItemSearchName	5709	0	both	Tablet of Water Walking	石板：水下行走	石板：水上行走
+ItemSearchName	6774	0	native	Uthek's Finger	叛徒的手指	乌泰克的手指
+ItemSearchName	6788	0	native	Magram Hunter's Belt	科卡尔猎人腰带	玛格拉姆猎人腰带
+ItemSearchName	8827	0	both	Elixir of Water Walking	水下行走药剂	水上行走药剂
+ItemSearchName	16405	0	both	Knight-Lieutenant's Plate Boots	骑士队长的板甲战靴	骑士中尉的板甲战靴
+ItemSearchName	16406	0	both	Knight-Lieutenant's Plate Gauntlets	骑士队长的板甲护手	骑士中尉的板甲护手
+ItemSearchName	16429	0	both	Lieutenant Commander's Plate Helm	护卫骑士的板甲头盔	少校的板甲头盔
+ItemSearchName	16430	0	both	Knight-Captain's Plate Chestguard	护卫骑士的板甲	骑士队长的板甲护胸
+ItemSearchName	16431	0	both	Knight-Captain's Plate Leggings	护卫骑士的板甲护腿	骑士队长的板甲护腿
+ItemSearchName	16432	0	both	Lieutenant Commander's Plate Pauldrons	护卫骑士的板甲肩铠	少校的板甲肩铠
+ItemSearchName	16464	0	both	Marshal's Chain Girdle	统帅的链甲护腕	统帅的链甲腰带
+ItemSearchName	17579	0	both	Marshal's Dreadweave Leggings	元帅的鬼纹护腿	统帅的鬼纹护腿
+ItemSearchName	17599	0	both	Knight-Captain's Satin Leggings	护卫骑士的绸缎护腿	骑士队长的绸缎护腿
+ItemSearchName	17603	0	both	Marshal's Satin Pants	元帅的绸缎短裤	统帅的绸缎短裤
+ItemSearchName	17962	0	both	Blue Sack of Gems	黑色宝石袋	蓝色宝石袋
+ItemSearchName	19555	0	both	Protector's Sword	保护者之戒	保护者之剑
+ItemSearchName	19556	0	both	Protector's Sword	保护者之戒	保护者之剑
+ItemSearchName	19557	0	both	Protector's Sword	保护者之戒	保护者之剑
+ItemSearchName	20712	0	both	Wastewalker's Gauntlets	荒土护腕	荒土护手
+ItemSearchName	41472	0	both	Red Hops	银色啤酒花	红色啤酒花
+ItemSearchName	41474	0	both	Yellow Hops	银色啤酒花	黄色啤酒花
+ItemSearchName	61314	0	both	Marshal's Blocker	元帅之盾	统帅之盾
+ItemSet	546	0	native	Lieutenant Commander's Arcanum	勇士的法衣	少校的秘密
+ItemSet	549	0	native	Lieutenant Commander's Investiture	勇士的神服	少校的授权
+ItemSet	1897	0	native	Frostfire Vestments	霜风法衣	霜火法衣
+ItemSparse	2371	4	both	Battered Leather Belt	破碎的皮靴	破碎的皮腰带
+ItemSparse	2373	4	both	Battered Leather Boots	破碎的皮护腕	破碎的皮靴
+ItemSparse	2374	4	both	Battered Leather Bracers	破碎的皮披风	破碎的皮护腕
+ItemSparse	5709	4	both	Tablet of Water Walking	石板：水下行走	石板：水上行走
+ItemSparse	11345	4	both	Barbaric Kilt	野人腰带	野人战裙
+ItemSparse	16405	4	both	Knight-Lieutenant's Plate Boots	骑士队长的板甲战靴	骑士中尉的板甲战靴
+ItemSparse	16406	4	both	Knight-Lieutenant's Plate Gauntlets	骑士队长的板甲护手	骑士中尉的板甲护手
+ItemSparse	16429	4	both	Lieutenant Commander's Plate Helm	护卫骑士的板甲头盔	少校的板甲头盔
+ItemSparse	16430	4	both	Knight-Captain's Plate Chestguard	护卫骑士的板甲	骑士队长的板甲护胸
+ItemSparse	16431	4	both	Knight-Captain's Plate Leggings	护卫骑士的板甲护腿	骑士队长的板甲护腿
+ItemSparse	16432	4	both	Lieutenant Commander's Plate Pauldrons	护卫骑士的板甲肩铠	少校的板甲肩铠
+ItemSparse	16464	4	both	Marshal's Chain Girdle	统帅的链甲护腕	统帅的链甲腰带
+ItemSparse	17579	4	both	Marshal's Dreadweave Leggings	元帅的鬼纹护腿	统帅的鬼纹护腿
+ItemSparse	17599	4	both	Knight-Captain's Satin Leggings	护卫骑士的绸缎护腿	骑士队长的绸缎护腿
+ItemSparse	17603	4	both	Marshal's Satin Pants	元帅的绸缎短裤	统帅的绸缎短裤
+ItemSparse	17962	4	both	Blue Sack of Gems	黑色宝石袋	蓝色宝石袋
+ItemSparse	19555	4	both	Protector's Sword	保护者之戒	保护者之剑
+ItemSparse	19556	4	both	Protector's Sword	保护者之戒	保护者之剑
+ItemSparse	19557	4	both	Protector's Sword	保护者之戒	保护者之剑
+ItemSparse	20712	4	both	Wastewalker's Gauntlets	荒土护腕	荒土护手
+ItemSparse	41472	4	both	Red Hops	银色啤酒花	红色啤酒花
+ItemSparse	41474	4	both	Yellow Hops	银色啤酒花	黄色啤酒花
+ItemSparse	61314	4	both	Marshal's Blocker	元帅之盾	统帅之盾
+ItemSparse	81113	4	both	Blue Summer Shirt	夏色夏日衬衫	蓝色夏日衬衫
+ItemSparse	120260	0	native	The cape of a vain Highborne astronomer.	那位徒劳无功的高阶天文学家所拥有的“盾牌”罢了。	一位爱慕虚荣的上层精灵天文学家的披风。
+Spell	3446	1	both	Inflicts Physical damage to an enemy, stunning it for $d.	使目标昏迷$d。	对敌人造成物理伤害，并使其昏迷$d。
+Spell	11820	1	both	Immobilizes an enemy for $d. and shocks it with electricity, inflicting Nature damage.	使目标无法移动，持续$d。	使目标无法移动，持续$d，并电击目标，造成自然伤害。
+Spell	13608	1	both	Immobilizes an enemy for $d. and inflicts Physical damage.	使目标无法移动，持续$d。	使目标无法移动，持续$d，并造成物理伤害。
+Spell	14030	1	both	Immobilizes an enemy for $d. and inflicts Physical damage.	使目标无法移动，持续$d。	使目标无法移动，持续$d，并造成物理伤害。
+Spell	14524	1	both	Increases your damage and chance to hit with Wands and Bows by $s1% and $s2%, respectively.  Successful Wand and Bow attacks have a chance to restore $51461m1 mana.	使你的魔杖造成的伤害提高$s1%，魔杖的命中几率增加$s2%。你的魔杖攻击成功造成伤害后有一定几率让你回复$51461m1法力值。	魔杖和弓的伤害及命中几率分别提高$s1%和$s2%。使用魔杖和弓命中时有一定几率恢复$51461m1点法力值。
+Spell	28845	1	display	When your health drops below 20%, for the next 5 seconds healing spells cast on you help you to Cheat Death, increasing healing done by up to $28846s1.	当你的生命值低于20%的时候，下5次对你施放的治疗法术的效果提高最多$28846s1点，帮助你逃脱死亡的命运。	当你的生命值降至20%以下时，在接下来的5秒内，对你施放的治疗法术所恢复的生命值最多提高$28846s1点，帮助你逃脱死亡。
+Spell	366994	1	both	Deals $s1 Shadow damage every $t1 sec.	每$t1秒将$s1点生命值转移给施法者。	每$t1秒造成$s1点暗影伤害。
+Spell	366994	2	both	Deals $s1 Shadow damage every $t1 sec.	每$t1秒将$s1点生命值转移给施法者。	每$t1秒造成$s1点暗影伤害。
+Spell	411995	1	display	Deals $s1 Shadow damage every $t1 sec.	每$t1秒将$s1点生命值转移给施法者。	每$t1秒造成$s1点暗影伤害。
+Spell	411995	2	display	Deals $s1 Shadow damage every $t1 sec.	每$t1秒将$s1点生命值转移给施法者。	每$t1秒造成$s1点暗影伤害。
+Spell	426199	1	display	Deals $s1 Shadow damage every $t1 sec.	每$t1秒将$s1点生命值转移给施法者。	每$t1秒造成$s1点暗影伤害。
+Spell	426199	2	display	Deals $s1 Shadow damage every $t1 sec.	每$t1秒将$s1点生命值转移给施法者。	每$t1秒造成$s1点暗影伤害。
+Spell	1228262	2	both	Bleeding for $s2 damage every $t2seconds.	流血，受到$s2点伤害，间隔为$t2seconds。	流血，每$t2秒受到$s2点伤害。
+Spell	1238319	1	display	Deals $s1 Shadow damage every $t1 sec.	每$t1秒将$s1点生命值转移给施法者。	每$t1秒造成$s1点暗影伤害。
+Spell	1238319	2	display	Deals $s1 Shadow damage every $t1 sec.	每$t1秒将$s1点生命值转移给施法者。	每$t1秒造成$s1点暗影伤害。
+Spell	1259719	1	both	Increases your critical strike chance with all spells and attacks by $s1% while you have a mace or two-handed mace equipped.	使你的所有法术和攻击的命中几率提高$s1%。	装备单手锤或双手锤时，你的所有法术和攻击的爆击几率提高$s1%。
+SpellItemEnchantment	763	0	native	Block +1%	格档 +1%	格挡 +1%
+SpellItemEnchantment	863	0	native	Blocking +2%	格档 +2%	格挡 +2%
+SpellItemEnchantment	2286	0	native	+26 Nature Spell Damage	+26 治疗法术伤害	+26 自然法术伤害

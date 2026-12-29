@@ -5,8 +5,10 @@ def produce(publish):
         driver=CS_TESTS/'LabContract.cs'
         build(tmp,m,driver)
         # Reuse the exact code/payload/rules of the offline installer.
-        path=tmp/'Map.cs'
-        path.write_text(path.read_text().split(' internal class Test')[0])
+        map_path=tmp/'Map.cs'
+        source=map_path.read_text(encoding='utf-8')
+        check(source.count(' internal class Test')==1,'test driver boundary')
+        map_path.write_text(source.split(' internal class Test')[0],encoding='utf-8')
         csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
         names=[code[n] for n in m['code']]
         flags=[csc,'/nologo','/optimize+','/codepage:65001','/platform:x64','/define:DUAL_LOCALE',
@@ -22,13 +24,13 @@ def produce(publish):
         png=(ASSETS/'Icon-WoW__10778.png').read_bytes()
         (tmp/'brand.ico').write_bytes(struct.pack('<HHHBBBBHHII',0,1,1,75,72,0,0,1,32,len(png),22)+png)
         m['flags']=[str(x) for x in flags[1:]]
-        m['contract_compile']=run(tmp,[*flags,'/main:Installer','/out:contract.exe',path,driver,*names])
+        m['contract_compile']=run(tmp,[*flags,'/main:Installer','/out:contract.exe',map_path,driver,*names])
         m['contracts']=run(tmp,[tmp/'contract.exe']).strip()
         print(m['contracts'])
         check(m['contracts'].startswith('PASS '),'release contracts')
         basename='OctoCN-5.7.0-QuickLogin-Preview-x64'
         stub=tmp/(basename+'.exe')
-        m['release_compile']=run(tmp,[*flags,'/target:winexe','/win32icon:brand.ico','/out:'+str(stub),'/win32manifest:'+str(SRC/'app.manifest'),path,*names])
+        m['release_compile']=run(tmp,[*flags,'/target:winexe','/win32icon:brand.ico','/out:'+str(stub),'/win32manifest:'+str(SRC/'app.manifest'),map_path,*names])
         descriptor=json.loads((DATA/'payload.lock.json').read_bytes())['payload_meta']
         payload=(tmp/'fixture.pkg').read_bytes()[-descriptor['payload_bytes']:]
         header=stub.read_bytes()

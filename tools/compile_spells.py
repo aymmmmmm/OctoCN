@@ -2,6 +2,7 @@
 import csv,re,collections as co,hashlib,json,gzip,itertools
 from pathlib import Path
 from project import ROOT,SRC
+from reviewed import display_changes
 here=SRC/'Localization'
 import os
 inputs=Path(os.environ.get('OCTOCN_DATA',ROOT/'private'/'v5'))
@@ -103,12 +104,19 @@ def compile_pack(audit=None):
     pools={};byid=co.defaultdict(list);seen=co.Counter();used=co.Counter();skip=co.Counter()
     ids=set();dynamic=co.Counter();links=[];unhandled=[];fields=co.defaultdict(list)
     canonical={};db={}
+    spell_changes,items=display_changes()
     def add(key,r):
         j=pools.setdefault(r,len(pools)+1)
         if j not in byid[key]:byid[key].append(j)
     for kind,n,_,en,zh,*_ in rows('战斗说明比对'):
         if kind not in ('法术','光环'):continue
-        id=int(n);seen[kind]+=1;db[id,kind]=(en,zh)
+        id=int(n);seen[kind]+=1
+        change=spell_changes.pop((id,kind),None)
+        if change:
+            if (en,zh)!=change[:2]:
+                raise ValueError('Spell review source changed: '+n+' '+kind)
+            zh=change[2]
+        db[id,kind]=(en,zh)
         isTalent=kind=='法术' and id in talents
         rules=[rule(e,z) for e,z in paired(en,zh)]
         rules=[r for r in rules if r]
@@ -178,7 +186,14 @@ def compile_pack(audit=None):
                 if name.strip():names[name.strip()].add(talents[int(sid)])
     names.pop('',None)
     assert names['强化拳击']==names['Improved Pummel']=={102}
-    source=(here/'Reviewed560.lua').read_text(encoding='utf-8-sig')+'\n'+(here/'Tooltip556.lua').read_text(encoding='utf-8-sig')+'\n'+(here/'Display5512.lua').read_text(encoding='utf-8-sig')
+    if spell_changes:
+        raise ValueError('Missing spell review inputs: '+str(sorted(spell_changes)))
+    parts=['Reviewed560.lua','Quests570.lua','Roles570.lua','Items570.lua','Tooltip556.lua','Display5512.lua']
+    source='\n'.join((here/name).read_text(encoding='utf-8-sig') for name in parts)
+    marker='    -- REVIEWED_ITEM_NAMES'
+    if source.count(marker)!=1:raise ValueError('Item review injection point changed')
+    calls=['    item(%d,%s)'%(n,','.join(map(quote,values))) for n,values in sorted(items.items())]
+    source=source.replace(marker,'\n'.join(calls))
     lines=['local cn556rules,cn556byid={},{};']
     def chunks(items):
         for i in range(0,len(items),1000):

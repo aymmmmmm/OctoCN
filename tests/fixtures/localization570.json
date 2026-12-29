@@ -1,0 +1,14 @@
+{
+  "inputs": {
+    "data/Review570.tsv": "05990c762c03ed05fb761bafc66c1a1a40d2de1ad1cb53478fc09e375250defc",
+    "src/Core/Schema.cs": "349724ae79811d577ebdeb4506535d3ffc0e7589fe5d95208da799fde80b3dd0",
+    "src/Installer/Install.cs": "035ca3befc163eb015e8e73c93801137aaf66a2f57f2ed1b84c3a2a249e6790d",
+    "src/Localization/Display5512.lua": "d2a55a01cc6ca8bfd0d62edbdc42d0b7b3256714646a153abfef5fb8491f9ae4",
+    "src/Localization/Items570.lua": "28a4658611cf22968b858ff25098c4bcd373f3dd6f21fbe834593e65a94a5fd4",
+    "src/Localization/Quests570.lua": "4b0d344d12d36780d290df26f139496fe7eebe53f850fc3fb046d3f1aeed998e",
+    "src/Localization/Roles570.lua": "8a17ff5646df8329cc388febfc9b4da3ad41842444a4637027680edd89348971",
+    "src/Localization/Tooltip556.lua": "fd3bc5dd27947ecd9941b17e6480267a361688e4b282916188ca14c038ff69da"
+  },
+  "rule_hash": "a81950f305ecc3f967256b0032bafa21fa2f109510eb726260aa395f21e24159",
+  "native_source": "49c01c7276c88ae36d465e84b9f7848c02a9ed44e9ccc0e5b0f344d4b831538f"
+}

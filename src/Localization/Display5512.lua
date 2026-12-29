@@ -62,7 +62,7 @@ do
         return a..p..l,t,r..c,role
     end
     local function bareLabel(kind,id,text)
-        local y=cn560Review(kind,id,text)
+        local y=cn570Review(kind,id,text)
         if y~=text then return y end
         return original(kind,id,text)
     end
@@ -70,7 +70,7 @@ do
         -- Reviewed full-source matches take precedence over permissive legacy
         -- quest patterns, including after the client interpolates a name.
         if not cn8Public(x) or not cn8Public(kind) or not cn8Public(id) then return x end
-        local reviewed=cn560Review(kind,id,x)
+        local reviewed=cn570Review(kind,id,x)
         if reviewed~=x then return reviewed end
         local val=original(kind,id,x)
         if not cn8Public(val) then return val end

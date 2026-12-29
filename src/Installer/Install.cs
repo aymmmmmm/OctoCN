@@ -932,7 +932,7 @@ internal sealed partial class Installer {
                         if (encodeOutputs || unchangedFrom70938) {
                             byte[] mCk = CascHash.Md5(res.RawBytes);
                             if (t.Mode == 1 && unchangedFrom70938) {
-                                Need(CascHash.BytesEqual(mCk, t.TargetB2ZhCKey), "数据表基线重建一致性校验未通过: " + t.Fid);
+                                Need(CascHash.BytesEqual(mCk, Wdc5Merger.ExpectedTarget(t)), "数据表基线重建一致性校验未通过: " + t.Fid);
                             }
                             if (encodeOutputs) {
                                 Buffer.BlockCopy(BitConverter.GetBytes(target.Table),0,res.RawBytes,168,4);

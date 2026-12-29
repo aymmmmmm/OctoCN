@@ -24,15 +24,21 @@ def check_layout(pin):
     for path in base['5.7.0']:
         check(path in files, 'Missing production input '+path)
     if pin:
-        # Preserve the original release manifest intact. Only the reviewed
-        # launcher source delta belongs to the preview.
+        # Keep the release, launcher and translation changes independently pinned.
         delta=json.loads((FIXTURES/'quick-login.json').read_bytes())
         check(all(k.startswith(('src/UI/','src/Accounts/')) or k=='src/Launcher/Launch.cs'
                   for k in delta),'Unexpected change outside the login preview')
-        expected={**base['5.7.0'],**delta}
+        from reviewed import native_source
+        review=json.loads((FIXTURES/'localization570.json').read_bytes())
+        check(set(review['inputs'])=={'src/Core/Schema.cs','src/Installer/Install.cs','data/Review570.tsv',
+              'src/Localization/Display5512.lua','src/Localization/Tooltip556.lua',
+              'src/Localization/Quests570.lua','src/Localization/Roles570.lua','src/Localization/Items570.lua'},
+              'Unexpected localization scope')
+        check(hashlib.sha256(native_source().encode()).hexdigest()==review['native_source'],'Native review changed')
+        expected={**base['5.7.0'],**delta,**review['inputs']}
         diff=set(files).symmetric_difference(expected)
         diff.update(path for path,p in files.items() if sha(p)!=expected.get(path))
-        check(not diff,'Drift from 5.7.0 quick sign-in preview: '+str(sorted(diff)))
+        check(not diff,'Drift from reviewed 5.7.0 inputs: '+str(sorted(diff)))
     check(set(base['5.6.7']['code']) <= set(code), 'Earlier production module missing')
     check(sha(FIXTURES/'LoginStore567.cs')==base['5.6.7']['code']['LoginStore.cs'],'old account file changed')
     check(not list(ROOT.glob('[A-Z]*.cs')),'Legacy C# entry at repository root')
@@ -45,7 +51,7 @@ def check_layout(pin):
     for folder,names in [(CS_TESTS,['LabAccounts570','LabQuickLogin','LabCommandFixture','LabContract','LabFaults',
             'LabForever567','LabLogin','LabOfficial566','LabReuse','LabStandalone','LabText570',
             'LabUnified','R2Cases','R3Cases','SyntheticPhase']),
-            (LUA_TESTS,['test556','test560','locale_model','lab_matrix','Dictionary565','host_cases','Host141'])]:
+            (LUA_TESTS,['test556','test560','test570','locale_model','lab_matrix','Dictionary565','host_cases','Host141'])]:
         for name in names:
             check((folder/(name+('.cs' if folder==CS_TESTS else '.lua'))).is_file(),'Missing test '+name)
     subprocess.run([sys.executable,'-B',str(DOCS/'guide'/'render.py'),'--check'],check=True)
@@ -78,7 +84,7 @@ def check_inputs():
     check(hashlib.sha256(payload).hexdigest()==meta['payload_sha256']==base['payload_sha256'],'Payload changed')
     check(sha(DATA/'AliasSizes.gz')==base['alias_sizes'],'Alias data changed')
     _,stats=compile_spells.compile_pack({})
-    check(stats['sha256']==base['rule_hash'],'Translation pack changed')
+    check(stats['sha256']==json.loads((FIXTURES/'localization570.json').read_bytes())['rule_hash'],'Translation pack changed')
     print('Verified',len(plans),'legacy test plans, payload, alias table and translation pack')
 
 

@@ -131,7 +131,7 @@ local function cn558Describe(nodes,x)
     return chosen and prefix..chosen..suffix or x
 end
 local function cn556Line(data,line,x,frame)
-    local y=cn556ById(data,line,x)
+    local y=cn570LocalizedRole(data,line,x) or cn556ById(data,line,x)
     if y~=x then return y end
     local info=frame and frame.processingInfo
     local getter=info and info.getterName

@@ -5,9 +5,43 @@ using System.Security.Cryptography;
 using System.IO;
 
 internal static partial class Wdc5Merger {
+    // Exact source and previous translation are both required. Keep the
+    // immutable payload row intact, including when a later hotfix is skipped.
+    static ulong ReviewKey(int fid, uint id, byte column) {
+        return ((ulong)(uint)fid << 40) | ((ulong)id << 8) | column;
+    }
+
+    static void ReviewField(int fid, uint id, byte column, string source, ref Db2RowTranslation row) {
+        string[] pair;
+        if ((uint)fid > 0xffffff || !Reviewed570.TryGetValue(ReviewKey(fid, id, column), out pair) ||
+            pair[0] != source || pair[1] != row.ZhText) return;
+        row = new Db2RowTranslation { RowId = row.RowId, ColOrd = row.ColOrd,
+            OrigEnMd5 = row.OrigEnMd5, TrimEnMd5 = row.TrimEnMd5, ZhText = pair[2] };
+    }
+
+    // Only the five reviewed 70938 tables have new output keys. A different
+    // original target signals a different donor and must not inherit this lock.
+    internal static byte[] ExpectedTarget(Db2TableSpec spec) {
+        string previous, reviewed;
+        switch (spec.Fid) {
+            case 1140089: previous="cdae285ebfde66f763a72ea4a95f61e4"; reviewed="6f6cad071a17b13f0ac6e43a0802f788"; break;
+            case 1273408: previous="0f4053213a661ff19ff2b02cf9a80a09"; reviewed="fe751b58d47d84b7f1571ae50f38eff9"; break;
+            case 1343609: previous="f0cd48aefed11326e50529811ce0387b"; reviewed="722b9a9760000f2261982929acff4770"; break;
+            case 1362771: previous="04c19b275b88f047699a490410ed43e0"; reviewed="9580fbbd6ad6fe44c40923affc86e1c2"; break;
+            case 1572924: previous="126f27c12ffbc951bb17f9982537efab"; reviewed="bf77ac88b72596a2452fe597023690fa"; break;
+            default: return spec.TargetB2ZhCKey;
+        }
+        if (CascHash.Hex(spec.TargetB2ZhCKey) != previous)
+            throw new InvalidDataException("汉化复核基线不符: " + spec.Fid);
+        return CascHash.FromHex(reviewed);
+    }
+
     // Supplement, never replace, the previous dictionary. Exact ID, column and text required.
     internal static bool SelectTranslation(int fid,uint id,byte col,MD5 md5,string text,ref Db2RowTranslation tr) {
-        if(MatchesSourceString(md5,text,tr))return true;
+        if(MatchesSourceString(md5,text,tr)){
+            ReviewField(fid,id,col,text,ref tr);
+            return true;
+        }
         if(fid!=1261604)return false;
         string zh=null;
         if(id==171 && col==0 && text=="Fish Bag")zh="鱼袋";

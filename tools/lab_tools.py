@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from lab_copy import check,plain,validated,sha
 from project import (ROOT, SRC, TOOLS, DATA, ASSETS, DOCS, CS_TESTS, LUA_TESTS, FIXTURES,
                      sources, baseline, legacy_plans)
+from reviewed import native_source
 code = sources()
 out=Path(os.environ.get('OCTOCN_AUDIT',ROOT/'artifacts'/'lab')).resolve()
 
@@ -78,8 +79,9 @@ def build(tmp,m,driver,entry='Installer',additional=(),resources=True,lab=True,d
         rh=m['rule_hash']=stats['sha256']
     else:rh='0'*64
     m['code']={name:sha(path) for name,path in code.items()};m['driver']=sha(driver)
-    composite=digest(''.join(m['code'].values()).encode())
-    (tmp/'Map.cs').write_text('internal static class Map { public const long PayloadSize=%dL; public const string PayloadSha256="%s",CompatNamesSha256="%s",RulesHash="%s",CodeHash="%s"; } internal class Test { public static bool SyntheticRecoveryMode=false,ForceBusy=false,LowSpace=false;public static string ReadOnlyBaseDataDir=null;}'%(len(payload),digest(payload),meta['compat_names_sha256'],rh,composite))
+    review=native_source()
+    composite=digest((''.join(m['code'].values())+review).encode())
+    (tmp/'Map.cs').write_text(review+'internal static class Map { public const long PayloadSize=%dL; public const string PayloadSha256="%s",CompatNamesSha256="%s",RulesHash="%s",CodeHash="%s"; } internal class Test { public static bool SyntheticRecoveryMode=false,ForceBusy=false,LowSpace=false;public static string ReadOnlyBaseDataDir=null;}'%(len(payload),digest(payload),meta['compat_names_sha256'],rh,composite),encoding='utf-8')
     csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     cmd=[csc,'/nologo','/optimize+','/platform:x64','/codepage:65001','/define:TEST,OFFLINE_LAB','/main:'+entry,'/out:lab.exe','/r:System.Security.dll','/r:System.Runtime.Serialization.dll','/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll']
     if dual_test:cmd[cmd.index('/define:TEST,OFFLINE_LAB')]='/define:TEST,DUAL_LOCALE'

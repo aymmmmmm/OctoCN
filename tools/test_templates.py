@@ -43,6 +43,19 @@ end"""]
     db={(int(i),k):(e,z) for k,i,_,e,z,*_ in c.rows('战斗说明比对') if k in ('法术','光环')}
     src=zlib.decompress((c.inputs/'legacy5875/revision511/private/baseline/5613055.z').read_bytes()).decode().split('local cn8spell={',1)[1].split('\nlocal ',1)[0]
     names={int(i):(a,b) for i,a,b in re.findall(r'\[(\d+)\]=\{"([^"\n]+)","([^"\n]+)"\}',src)}
+    # Test rendered values, including the non-damaging auras that shared a
+    # rule with the reviewed Shadow damage rows in the original dictionary.
+    from reviewed import display_changes
+    spells,_=display_changes()
+    for (sid,kind),(en,_,zh) in spells.items():
+        generated=[rule(x,y) for x,y in paired(en,zh)]
+        assert generated and all(generated),(sid,kind)
+        for r in generated:
+            add(sid,1 if kind=='法术' else 5,*example(r))
+    for sid in (18652,45499):
+        en,zh=db[sid,'光环']
+        assert '生命值' in zh
+        add(sid,5,*example(rule(en,zh)))
     multi=set();checks=set();watch=collections.Counter()
     for key,(state,rs,(e,z)) in audit.items():
         if state!='full':continue
