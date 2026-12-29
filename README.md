@@ -4,11 +4,17 @@
 
 OctoCN 为 OctoWoW Forever 提供简体中文汉化、桌面账号管理和游戏启动入口。安装完成后，由你决定何时启动游戏。
 
-**5.7.0 快捷登录预览版源码** · Windows x64 · Forever 1.60.1.70938 prod20
+## 5.7.0 快捷登录预览版 1
 
-**[下载 5.7.0 原版 Windows x64 程序](https://github.com/aymmmmmm/OctoCN/raw/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/OctoCN-5.7.0-Unified-Experimental-x64.exe)** · [SHA-256 校验值](https://github.com/aymmmmmm/OctoCN/blob/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/SHA256.txt) · [玩家图文指南](docs/玩家图文指南.md) · [离线单文件](docs/guide/OctoCN-玩家图文指南.html) · [验收记录](docs/5.7.0.md)
+**[下载 Windows x64 预览安装包（ZIP，20.1 MiB）](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.1/OctoCN-5.7.0-QuickLogin-Preview-x64.zip)** · [ZIP 校验值](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.1/OctoCN-5.7.0-QuickLogin-Preview-x64.zip.sha256) · [发布说明](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.0-preview.1)
 
-> 首次使用请保留旧版程序和还原备份。下载链接指向 5.7.0 原版，不含「双击快捷登录」开关。预览版需另行构建。真实客户端的控件识别、登录、安装和还原仍待验证。
+适用于 OctoWoW Forever 1.60.1.70938 prod20。解压后运行包内的 EXE。选好客户端，在「设置」中开启「双击快捷登录」，再到「登录游戏」双击账号行。此选项默认关闭，每个客户端目录需单独开启。包内附有可离线阅读的图文指南。
+
+> **测试提示**　预览版已通过离线检查，尚未在真实 Windows 游戏客户端验证。请保留原版程序和还原备份，建议先用测试账号。游戏自绘的登录框可能需要 F8 / F9 辅助填写和手动提交。
+
+[玩家图文指南](docs/玩家图文指南.md) · [离线单文件](docs/guide/OctoCN-玩家图文指南.html) · [反馈问题](https://github.com/aymmmmmm/OctoCN/issues/new)
+
+[下载 5.7.0 原版 EXE](https://github.com/aymmmmmm/OctoCN/raw/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/OctoCN-5.7.0-Unified-Experimental-x64.exe) · [原版校验值](https://github.com/aymmmmmm/OctoCN/blob/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/SHA256.txt) · [原版验收记录](docs/5.7.0.md)
 
 ![5.7.0 桌面登录页，使用虚构账号离屏绘制](docs/5.7.0/login.png)
 
@@ -58,7 +64,7 @@ OctoCN 为 OctoWoW Forever 提供简体中文汉化、桌面账号管理和游�
 | [assets](assets/) · [data](data/) | 内嵌美术、资源索引和输入校验清单 |
 | [tools](tools/) · [tests](tests/) | 构建工具、离线用例和历史格式样本 |
 
-在仓库根目录运行以下命令可核对 5.7.0 的 59 项生产构建输入。此检查无需游戏客户端。
+在仓库根目录运行以下命令可核对预览版的 61 项生产构建输入。此检查无需游戏客户端。
 
 ```sh
 python -B octocn.py check --baseline

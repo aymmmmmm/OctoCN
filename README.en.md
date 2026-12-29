@@ -4,11 +4,17 @@
 
 OctoCN adds Simplified Chinese text to OctoWoW Forever. You can manage accounts and launch the game from the same desktop app. Installing the localization leaves the game closed until you choose to start it.
 
-**Quick Sign-in preview source** · Windows x64 · Forever 1.60.1.70938 prod20
+## 5.7.0 Quick Sign-in Preview 1
 
-**[Download the original 5.7.0 build for Windows x64](https://github.com/aymmmmmm/OctoCN/raw/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/OctoCN-5.7.0-Unified-Experimental-x64.exe)** · [SHA-256 checksum](https://github.com/aymmmmmm/OctoCN/blob/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/SHA256.txt) · [Illustrated guide in Chinese](docs/玩家图文指南.md) · [Offline guide](docs/guide/OctoCN-玩家图文指南.html) · [Test report in Chinese](docs/5.7.0.md)
+**[Download the Windows x64 preview (ZIP, 20.1 MiB)](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.1/OctoCN-5.7.0-QuickLogin-Preview-x64.zip)** · [ZIP checksum](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.1/OctoCN-5.7.0-QuickLogin-Preview-x64.zip.sha256) · [Release notes](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.0-preview.1)
 
-> Keep the previous installer and your restore backups. The download is the original 5.7.0 experimental build. Quick Sign-in is available only in the preview source and preview builds. Installation, restoration, sign-in and repeated launches still need verification on a live client.
+For OctoWoW Forever 1.60.1.70938 prod20. Extract the ZIP and run the EXE. Select your client folder, enable **双击快捷登录** (Quick Sign-in) under **设置** (Settings), then double-click an account on **登录游戏** (Sign in). Quick Sign-in is off by default for each folder. The ZIP includes an offline illustrated guide in Chinese.
+
+> **Testing note**　This preview passed offline checks. Live testing on Windows is still pending. Keep the original installer and your restore backups. Try a test account first. Custom-drawn login forms may require F8/F9 assisted entry and manual submission.
+
+[Illustrated guide in Chinese](docs/玩家图文指南.md) · [Offline guide](docs/guide/OctoCN-玩家图文指南.html) · [Report an issue](https://github.com/aymmmmmm/OctoCN/issues/new)
+
+[Original 5.7.0 EXE](https://github.com/aymmmmmm/OctoCN/raw/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/OctoCN-5.7.0-Unified-Experimental-x64.exe) · [Original checksum](https://github.com/aymmmmmm/OctoCN/blob/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/SHA256.txt) · [Original test report in Chinese](docs/5.7.0.md)
 
 ![Offline preview of the desktop sign-in page with fictional accounts](docs/5.7.0/login.png)
 
@@ -60,7 +66,7 @@ This repository maintains a single 5.7.0 source tree. Preserve compatibility wit
 | [assets](assets/) · [data](data/) | Embedded artwork, resource indexes and input checksums |
 | [tools](tools/) · [tests](tests/) | Build tools, offline tests and compatibility fixtures |
 
-Run this check from the repository root to verify the 59 production inputs against the original 5.7.0 build. It works without a game client.
+Run this check from the repository root to verify the 61 production inputs against the original 5.7.0 manifest and the preview changes. It works without a game client.
 
 ```sh
 python -B octocn.py check --baseline
