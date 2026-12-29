@@ -1,0 +1,143 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Collections.Generic;
+
+internal sealed partial class Installer {
+    // Entries without an English source key never participate in texture binding.
+    static Dictionary<int,byte[]> KnownTextures(NativePayloadData data) {
+        var result=new Dictionary<int,byte[]>();
+        foreach(var asset in data.DonorAssets)foreach(var slot in asset.Fids){
+            if(slot.Mode==0 || slot.EnCKey==null)continue;
+            byte[] prior;
+            if(result.TryGetValue(slot.Fid,out prior) && (prior==null || !CascHash.BytesEqual(prior,slot.EnCKey)))
+                result[slot.Fid]=null;
+            else result[slot.Fid]=slot.EnCKey;
+        }
+        return result;
+    }
+    static bool OriginalMatches(Dictionary<int,byte[]> known,int id,byte[] key) {
+        byte[] baseline;
+        return known.TryGetValue(id,out baseline) && baseline!=null && key!=null && CascHash.BytesEqual(baseline,key);
+    }
+    static Dictionary<int,byte[]> EnglishKeys(byte[] root,HashSet<int> filter) {
+        Need(root.Length>=24 && Encoding.ASCII.GetString(root,0,4)=="TSFM" && BitConverter.ToInt32(root,8)==2,"ROOT 版本不匹配。");
+        int p=BitConverter.ToInt32(root,4);
+        Need(p>=24 && p<=root.Length,"ROOT 表头越界。");
+        var map=new Dictionary<int,byte[]>();
+        while(p<root.Length){
+            Need(root.Length-p>=17,"ROOT 分组截断。");
+            int n=BitConverter.ToInt32(root,p);
+            uint mask=BitConverter.ToUInt32(root,p+4);
+            int width=((BitConverter.ToUInt32(root,p+8)|BitConverter.ToUInt32(root,p+12))&0x10000000)==0?28:20;
+            Need(n>=0 && n<=(root.Length-p-17)/width,"ROOT 资源条数异常。");
+            if((mask&2)!=0){
+                int fid=-1;
+                for(int j=0;j<n;j++){
+                    fid=checked(fid+1+BitConverter.ToInt32(root,p+17+4*j));
+                    if((filter==null || filter.Contains(fid)) && (mask==2 || !map.ContainsKey(fid)))
+                        map[fid]=CascHash.Slice(root,p+17+4*n+16*j,16);
+                }
+            }
+            p+=17+n*width;
+        }
+        return map;
+    }
+    static void ListResources(List<string> plan,DynamicMergePlan mp,NativePayloadData native) {
+        var ids=new HashSet<int>(native.Db2Tables.Select(t=>t.Fid));
+        foreach(var pair in mp.ChangedDb2AndAssets.Concat(mp.SharedUi)) {
+            var r=pair.Value;
+            string kind=ids.Contains(pair.Key)?"table":r.ExistingFont?"font":mp.SharedUi.ContainsKey(pair.Key)?"lua":"texture";
+            Need(r.RawSize>0 && r.BlobSize>0 && r.OldCKey!=null,"资源缺少原始引用或长度。");
+            plan.Add(String.Join("|","RESOURCE",kind,pair.Key.ToString(),CascHash.Hex(r.CKey),CascHash.Hex(r.EKey),
+                r.RawSize.ToString(),r.BlobSize.ToString(),CascHash.Hex(r.OldCKey)));
+        }
+    }
+    static void VerifyResourceData(string kind,int fid,byte[] raw) {
+        if(kind=="table") VerifyTable(raw,fid);
+        else if(kind=="texture") Need(IsTexture(raw),"贴图类型或长度错误 "+fid);
+        else if(kind=="font") Need(FontProbe.Classify(raw)==1,"字体中文抽样失败 "+fid);
+        else if(kind=="lua") {
+            Need(raw.Length>0 && Array.IndexOf(raw,(byte)0)<0,"脚本为空或包含无效内容 "+fid);
+            new UTF8Encoding(false,true).GetCharCount(raw);
+        } else throw new InvalidDataException("未知资源类型");
+    }
+    static void VerifyBindings(CascStoreReader store, byte[] root, byte[] en, List<string> checks) {
+        var rows=new Dictionary<int,string[]>();
+        var names=new Dictionary<string,int>(StringComparer.Ordinal);
+        var wanted=new HashSet<string>();
+        foreach(string line in checks){
+            var f=line.Split('|');
+            Need(f.Length==8 && f[3].Length==32 && f[4].Length==32,"资源回读清单异常。");
+            int id=int.Parse(f[2]);
+            rows.Add(id,f); names.Add(RootBuilder.VName(id,CascHash.FromHex(f[3])),id);wanted.Add(f[3]);
+        }
+        Need(rows.Count!=0,"资源回读清单为空。");
+        var keys=EnglishKeys(root,new HashSet<int>(rows.Keys));
+        var manifest=store.ReadManifest("encoding");
+        var enc=CascStoreReader.ParseEncodingCKeys(manifest,wanted);
+        var verify=new Dictionary<string,int>();
+        foreach(var row in rows.Values)if(row[1]=="font")verify[row[4]]=int.Parse(row[6]);
+        EncodingBuilder.VerifyEncoded(manifest,verify);
+        Need(TvfsBuilder.SpecWidth(en)==2,"英文资源目录宽度不受支持。");
+        var jobs=new List<Tuple<IdxLocation,int>>();
+        TvfsBuilder.WalkTvfsAny(en,(name,p,c,a,b)=>{
+            int id;
+            if(!names.TryGetValue(name,out id))return;
+            string[] f=rows[id]; byte[] actual;
+            List<byte[]> choices;
+            Need(keys.TryGetValue(id,out actual) && CascHash.Hex(actual)==f[3],"英文 ROOT 引用不一致 "+id);
+            Need(enc.TryGetValue(f[3],out choices) && choices.Any(x=>CascHash.Hex(x)==f[4]),"编码引用不一致 "+id);
+            if(f[1]=="font"){
+                Need(choices.Count>0 && CascHash.Hex(choices[0])==f[4],"首选字体编码与目录不一致 "+id);
+                Need(TvfsBuilder.SpecAt(en,c,2)=="b:{256K*=z}","字体压缩规格错误 "+id);
+            }
+            int raw=int.Parse(f[5]),packed=int.Parse(f[6]);
+            Need(CascHash.ReadBE32(en,p+5)==raw && CascHash.ReadBE32(en,c+15)==raw && CascHash.ReadBE32(en,c+9)==packed &&
+                CascHash.Hex(CascHash.Slice(en,c+19,16))==f[3] && CascHash.Hex(CascHash.Slice(en,c,9))==f[4].Substring(0,18),
+                "虚拟路径长度或内容引用不一致 "+id);
+            IdxLocation loc;
+            Need(store.TryGetLocation(CascHash.Slice(en,c,9),out loc),"缺少索引 "+id);
+            jobs.Add(Tuple.Create(loc,id));names.Remove(name);
+        });
+        Need(names.Count==0,"虚拟目录缺少 "+names.Count+" 项中文资源。");
+        foreach(var job in jobs.OrderBy(x=>x.Item1.Volume).ThenBy(x=>x.Item1.Offset)){
+            string[] f=rows[job.Item2];
+            byte[] blob=store.ReadBlob(job.Item1,int.Parse(f[6]));
+            var raw=BlteCodec.Decode(blob,CascHash.FromHex(f[4]),CascHash.FromHex(f[3]));
+            if(f[1]=="font"){
+                int count=(raw.Length+262143)/262144;
+                Need(CascHash.ReadBE32(blob,4)==12+count*24 && blob[8]==15,"字体 BLTE 头异常。");
+                int pos=12+count*24;
+                for(int part=0;part<count;part++){
+                    int entry=12+24*part;
+                    Need(pos<blob.Length && blob[pos]=='Z' && CascHash.ReadBE32(blob,entry+4)==Math.Min(262144,raw.Length-part*262144),"字体 BLTE 分块与规格不符。");
+                    pos=checked(pos+(int)CascHash.ReadBE32(blob,entry));
+                }
+                Need(pos==blob.Length,"字体 BLTE 边界不一致。");
+            }
+            Need(raw.Length==int.Parse(f[5]),"资源解码长度错误 "+job.Item2);
+            VerifyResourceData(f[1],job.Item2,raw);
+        }
+    }
+
+    static void CheckOriginalPaths(byte[] original,byte[] updated) {
+        var old=new Dictionary<string,int>(StringComparer.Ordinal);
+        int a=(int)CascHash.ReadBE32(original,20),b=(int)CascHash.ReadBE32(updated,20);
+        foreach(int header in new[]{20,28,38}){
+            int start=(int)CascHash.ReadBE32(original,header),len=(int)CascHash.ReadBE32(original,header+4);
+            int dest=(int)CascHash.ReadBE32(updated,header);
+            Need(CascHash.ReadBE32(updated,header+4)>=len && CascHash.CompareBytes(original,start,updated,dest,len)==0,"原版贴图目录被改变。");
+        }
+        TvfsBuilder.WalkTvfsAny(original,(n,p,c,e,l)=>old.Add(n,p-a));
+        TvfsBuilder.WalkTvfsAny(updated,(n,p,c,e,l)=>{
+            int offset;
+            if(old.TryGetValue(n,out offset)){
+                Need(offset==p-b,"原版资源指向发生变化。");
+                old.Remove(n);
+            }
+        });
+        Need(old.Count==0,"原版路径丢失。");
+    }
+}
