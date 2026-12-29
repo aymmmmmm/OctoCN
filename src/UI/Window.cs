@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("OctoCN 5.6 原生简中离线测试")]
 [assembly: AssemblyDescription("OctoWoW Forever enUS / zhCN experimental language resources")]
 #else
-[assembly: AssemblyTitle("OctoCN 简体中文安装工具 (5.7.0 快捷登录预览版)")]
+[assembly: AssemblyTitle("OctoCN 简体中文安装工具 (5.7.0 汉化预览版 2)")]
 [assembly: AssemblyDescription("OctoWoW Forever Dual Locale Experimental")]
 #endif
 [assembly: AssemblyVersion("5.7.0.0")]

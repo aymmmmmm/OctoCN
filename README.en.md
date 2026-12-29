@@ -4,13 +4,18 @@
 
 OctoCN adds Simplified Chinese text to OctoWoW Forever. You can manage accounts and launch the game from the same desktop app. Installing the localization leaves the game closed until you choose to start it.
 
-## 5.7.0 Quick Sign-in Preview 1
+## 5.7.0 Localization Preview 2
 
-**[Download the Windows x64 preview (ZIP, 20.1 MiB)](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.1/OctoCN-5.7.0-QuickLogin-Preview-x64.zip)** · [ZIP checksum](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.1/OctoCN-5.7.0-QuickLogin-Preview-x64.zip.sha256) · [Release notes](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.0-preview.1)
+**[Download the Windows x64 preview (ZIP, 20.1 MiB)](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.2/OctoCN-5.7.0-Localization-Preview.2-x64.zip)** · [ZIP checksum](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.2/OctoCN-5.7.0-Localization-Preview.2-x64.zip.sha256) · [Release notes](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.0-preview.2)
 
-For OctoWoW Forever 1.60.1.70938 prod20. Extract the ZIP and run the EXE. Select your client folder, enable **双击快捷登录** (Quick Sign-in) under **设置** (Settings), then double-click an account on **登录游戏** (Sign in). Quick Sign-in is off by default for each folder. The ZIP includes an offline illustrated guide in Chinese.
+For OctoWoW Forever 1.60.1.70938 prod20. This preview revises 58 quest text fields, adds Chinese titles for 154 NPCs and corrects several item, spell and world object tooltips. It retains Quick Sign-in from Preview 1 and includes an offline illustrated guide in Chinese.
 
-> **Testing note**　This preview passed offline checks. Live testing on Windows is still pending. Keep the original installer and your restore backups. Try a test account first. Custom-drawn login forms may require F8/F9 assisted entry and manual submission.
+**Install or upgrade**　Close the game and launcher, extract the ZIP and run the new EXE. Check that the window title includes “5.7.0 汉化预览版 2” (Localization Preview 2).
+
+- For a first install, select your client folder under **汉化管理** (Localization) and click **安装中文** (Install Chinese).
+- If you use the original 5.7.0 or Preview 1, select each existing client folder in turn. Under **汉化管理**, click **检查文件** (Check files), then **升级中文** (Upgrade Chinese) when prompted. Replacing the EXE alone leaves the in-game text unchanged.
+
+> **Testing note**　Offline checks passed. Live testing on Windows is still pending. Keep your original installer and restore backups. Confirm the game is running in `zhCN`, then check quest objectives as you accept, track and turn in quests. Hover over NPCs to check their titles.
 
 [Illustrated guide in Chinese](docs/玩家图文指南.md) · [Offline guide](docs/guide/OctoCN-玩家图文指南.html) · [Report an issue](https://github.com/aymmmmmm/OctoCN/issues/new)
 
@@ -49,7 +54,7 @@ OctoCN keeps existing Chinese fonts by default. It can use matching Chinese maps
 
 ## Reporting a problem
 
-Include your game build, OctoCN version, steps to reproduce and the actual result. Redact account details in screenshots. Keep passwords, sign-in records, private settings and full diagnostic logs out of public reports.
+Include your game build, OctoCN version, steps to reproduce and the actual result. For missing or incorrect translations, include the quest or NPC name, the exact text and where it appeared. Redact account details in screenshots. Keep passwords, sign-in records, private settings and full diagnostic logs out of public reports.
 
 ## Development and compatibility
 
@@ -66,7 +71,7 @@ This repository maintains a single 5.7.0 source tree. Preserve compatibility wit
 | [assets](assets/) · [data](data/) | Embedded artwork, resource indexes and input checksums |
 | [tools](tools/) · [tests](tests/) | Build tools, offline tests and compatibility fixtures |
 
-Run this check from the repository root to verify the 61 production inputs against the original 5.7.0 manifest and the preview changes. It works without a game client.
+Run this check from the repository root to verify the 65 production inputs against the original 5.7.0 manifest and the preview changes. It works without a game client.
 
 ```sh
 python -B octocn.py check --baseline

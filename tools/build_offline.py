@@ -28,7 +28,7 @@ def produce(publish):
         m['contracts']=run(tmp,[tmp/'contract.exe']).strip()
         print(m['contracts'])
         check(m['contracts'].startswith('PASS '),'release contracts')
-        basename='OctoCN-5.7.0-QuickLogin-Preview-x64'
+        basename='OctoCN-5.7.0-Localization-Preview.2-x64'
         stub=tmp/(basename+'.exe')
         m['release_compile']=run(tmp,[*flags,'/target:winexe','/win32icon:brand.ico','/out:'+str(stub),'/win32manifest:'+str(SRC/'app.manifest'),map_path,*names])
         descriptor=json.loads((DATA/'payload.lock.json').read_bytes())['payload_meta']

@@ -48,7 +48,7 @@ internal sealed partial class Window : Form {
         }catch(Exception e){MessageBox.Show(e.Message,"OctoCN 5.7.0",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
     }
     Window(Hub hub){
-        data=hub;Text="无限 · OctoCN 5.7.0 快捷登录预览版";
+        data=hub;Text="无限 · OctoCN 5.7.0 汉化预览版 2";
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None;
         StartPosition=FormStartPosition.CenterScreen;

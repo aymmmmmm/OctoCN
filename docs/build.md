@@ -50,7 +50,7 @@ python -B octocn.py check --baseline --resources
 | 命令 | 范围 |
 |---|---|
 | `python -B octocn.py check` | 无客户端、无需私有输入，核对源码、测试入口和文档链接 |
-| `python -B octocn.py check --baseline` | 以原版 59 项输入和预览版差异清单核对全部 61 项生产输入 |
+| `python -B octocn.py check --baseline` | 以原版 59 项输入和预览版差异清单核对全部 65 项生产输入 |
 | `python -B octocn.py check --resources` | 增加私有输入、语言规则、旧包载荷和双分支模拟清单检查 |
 | `python -B octocn.py build` | 编译并检查发布条件，不保留安装包 |
 | `python -B octocn.py build --package` | 在本机生成预览 EXE 和含图文说明、文本说明及校验值的 ZIP，不发布 |
@@ -59,9 +59,9 @@ python -B octocn.py check --baseline --resources
 
 后三种子命令在 Windows 上使用独立输出目录。可传 `--out` 指向一个尚不存在的短路径，否则在 `artifacts/` 下创建。避免路径过长导致合成客户端根目录超过 112 个字符。每个测试进程只清理带本次标记的临时目录，验收回执和安装包保留在输出目录。完整回归以最后生成的 `verified.json` 为准。
 
-## 快捷登录预览版验收
+## 5.7.0 预览版验收
 
-- [原版清单](../tests/fixtures/baseline.json)保留原始 5.7.0。新增的[差异清单](../tests/fixtures/quick-login.json)只覆盖账号、启动和窗口代码。打包前用 `python -B docs/guide/render.py --check` 检查离线版。如改过图文指南，先去掉 `--check` 重新生成。
+- [原版清单](../tests/fixtures/baseline.json)保留原始 5.7.0。新增的[差异清单](../tests/fixtures/quick-login.json)覆盖账号、启动和窗口代码，包含预览版 2 的显示名称。[汉化修订清单](../tests/fixtures/localization570.json)单独锁定汉化输入、原生修订和动态规则。打包前用 `python -B docs/guide/render.py --check` 检查离线版。如改过图文指南，先去掉 `--check` 重新生成。
 - Windows 隔离客户端使用测试账号。测试两个目录各自的开关、相同账号名、分组筛选和换号。先启动和已启动都要核对正确的游戏窗口。普通启动、取消、密码不可用、同目录多开、失焦、窗口重建、登录页变化与已有不同账号都不应自动提交。
 - 先确认目标客户端是否向 Windows 公开可写的账号框、受保护密码框和登录按钮。条件齐全才验证一次提交，未提供控件时核验 F8/F9 辅助，识别到歧义时要求手动核对。检查诊断中没有账号与密码。真实客户端验收通过前不要将模拟结果当作游戏登录成功。
 

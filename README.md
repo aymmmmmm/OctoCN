@@ -4,13 +4,18 @@
 
 OctoCN 为 OctoWoW Forever 提供简体中文汉化、桌面账号管理和游戏启动入口。安装完成后，由你决定何时启动游戏。
 
-## 5.7.0 快捷登录预览版 1
+## 5.7.0 汉化预览版 2
 
-**[下载 Windows x64 预览安装包（ZIP，20.1 MiB）](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.1/OctoCN-5.7.0-QuickLogin-Preview-x64.zip)** · [ZIP 校验值](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.1/OctoCN-5.7.0-QuickLogin-Preview-x64.zip.sha256) · [发布说明](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.0-preview.1)
+**[下载 Windows x64 预览安装包（ZIP，20.1 MiB）](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.2/OctoCN-5.7.0-Localization-Preview.2-x64.zip)** · [ZIP 校验值](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.2/OctoCN-5.7.0-Localization-Preview.2-x64.zip.sha256) · [发布说明](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.0-preview.2)
 
-适用于 OctoWoW Forever 1.60.1.70938 prod20。解压后运行包内的 EXE。选好客户端，在「设置」中开启「双击快捷登录」，再到「登录游戏」双击账号行。此选项默认关闭，每个客户端目录需单独开启。包内附有可离线阅读的图文指南。
+适用于 OctoWoW Forever 1.60.1.70938 prod20。本版修订了 58 处任务文本，为 154 个 NPC 补上中文称号，并修正部分物品、技能和场景物件的提示。保留预览版 1 的双击快捷登录，包内附离线图文指南。
 
-> **测试提示**　预览版已通过离线检查，尚未在真实 Windows 游戏客户端验证。请保留原版程序和还原备份，建议先用测试账号。游戏自绘的登录框可能需要 F8 / F9 辅助填写和手动提交。
+**安装或升级**　退出游戏和启动器，解压后运行新版 EXE，确认窗口标题中显示「5.7.0 汉化预览版 2」。
+
+- 首次安装时，在「汉化管理」选择客户端目录，点「安装中文」。
+- 已装 5.7.0 原版或预览版 1 时，逐个选择原客户端目录，在「汉化管理」点「检查文件」，按提示点「升级中文」。只替换 EXE 不会更新游戏内译文。
+
+> **测试提示**　已通过离线检查，尚待 Windows 实机验证。请保留原版程序和还原备份。进入游戏确认语言为 `zhCN`，重点检查接取、追踪和交付时的任务目标，以及鼠标悬停时的 NPC 称号。
 
 [玩家图文指南](docs/玩家图文指南.md) · [离线单文件](docs/guide/OctoCN-玩家图文指南.html) · [反馈问题](https://github.com/aymmmmmm/OctoCN/issues/new)
 
@@ -47,7 +52,7 @@ OctoCN 为 OctoWoW Forever 提供简体中文汉化、桌面账号管理和游�
 
 ## 反馈问题
 
-请提供客户端构建号、OctoCN 版本、复现步骤和实际结果。截图请先遮挡账号信息。不要上传密码、登录记录、私人配置或完整诊断日志。
+请提供客户端构建号、OctoCN 版本、复现步骤和实际结果。反馈漏译或错译时，请附上任务或 NPC 名称、出现问题的原句和显示位置。截图请先遮挡账号信息。不要上传密码、登录记录、私人配置或完整诊断日志。
 
 ## 开发与兼容
 
@@ -64,7 +69,7 @@ OctoCN 为 OctoWoW Forever 提供简体中文汉化、桌面账号管理和游�
 | [assets](assets/) · [data](data/) | 内嵌美术、资源索引和输入校验清单 |
 | [tools](tools/) · [tests](tests/) | 构建工具、离线用例和历史格式样本 |
 
-在仓库根目录运行以下命令可核对预览版的 61 项生产构建输入。此检查无需游戏客户端。
+在仓库根目录运行以下命令可核对预览版的 65 项生产构建输入。此检查无需游戏客户端。
 
 ```sh
 python -B octocn.py check --baseline
