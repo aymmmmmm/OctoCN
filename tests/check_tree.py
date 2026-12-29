@@ -1,0 +1,80 @@
+"""Portable structural and regression checks. No client, output files or GUI."""
+import argparse
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from project import (ASSETS, CS_TESTS, DATA, DOCS, FIXTURES, LUA_TESTS, ROOT, SRC,
+                     TESTS, TOOLS, baseline, legacy_plans, sources)
+from lab_copy import check, sha
+
+
+def check_layout(pin):
+    base = baseline()
+    code = sources()
+    files = {p.relative_to(ROOT).as_posix():p for folder in [SRC,ASSETS,DATA]
+             for p in folder.rglob('*') if p.is_file() and not p.name.startswith(('._','.DS_Store'))}
+    for path in base['5.7.0']:
+        check(path in files, 'Missing production input '+path)
+    if pin:
+        diff = set(files).symmetric_difference(base['5.7.0'])
+        diff.update(path for path,p in files.items() if sha(p)!=base['5.7.0'].get(path))
+        check(not diff,'Drift from 5.7.0: '+str(sorted(diff)))
+    check(set(base['5.6.7']['code']) <= set(code), 'Earlier production module missing')
+    check(sha(FIXTURES/'LoginStore567.cs')==base['5.6.7']['code']['LoginStore.cs'],'old account file changed')
+    check(not list(ROOT.glob('[A-Z]*.cs')),'Legacy C# entry at repository root')
+    for ext in ('*.cs','*.py','*.lua'):
+        check(not list((ROOT/'experiments').rglob(ext)),'Parallel source tree')
+    for path in [ROOT/'octocn.py',*TOOLS.glob('*.py'),*TESTS.glob('*.py')]:
+        if path.name.startswith('._'):
+            continue
+        ast.parse(path.read_text(encoding='utf8'),str(path))
+    for folder,names in [(CS_TESTS,['LabAccounts570','LabCommandFixture','LabContract','LabFaults',
+            'LabForever567','LabLogin','LabOfficial566','LabReuse','LabStandalone','LabText570',
+            'LabUnified','R2Cases','R3Cases','SyntheticPhase']),
+            (LUA_TESTS,['test556','test560','locale_model','lab_matrix','Dictionary565','host_cases','Host141'])]:
+        for name in names:
+            check((folder/(name+('.cs' if folder==CS_TESTS else '.lua'))).is_file(),'Missing test '+name)
+    for path in [ROOT/'README.md',ROOT/'CHANGELOG.md',*DOCS.glob('*.md')]:
+        if path.name.startswith('._'):
+            continue
+        for url in re.findall(r'\]\(([^)]+)\)',path.read_text(encoding='utf8')):
+            if url.startswith(('https://','http://','#','mailto:')):
+                continue
+            check((path.parent/url.split('#')[0]).exists(),f'Invalid link in {path.name}: {url}')
+    print(f"Checked {len(code)} production C# files and {len(files)} build inputs; baseline lock: {pin}")
+
+
+def check_inputs():
+    import compile_spells
+    base = baseline()['5.6.7']
+    plans = legacy_plans()
+    lock = json.loads((DATA/'payload.lock.json').read_bytes())
+    z = Path(os.environ['OCTOCN_INPUT']) / lock['zip_name']
+    check(sha(z)==lock['zip_sha256'],'Private archive changed')
+    with zipfile.ZipFile(z) as f:
+        exe=f.read(lock['exe_name'])
+    check(hashlib.sha256(exe).hexdigest()==lock['exe_sha256'],'Input package changed')
+    meta=lock['payload_meta']
+    payload=exe[-meta['payload_bytes']:]
+    check(hashlib.sha256(payload).hexdigest()==meta['payload_sha256']==base['payload_sha256'],'Payload changed')
+    check(sha(DATA/'AliasSizes.gz')==base['alias_sizes'],'Alias data changed')
+    _,stats=compile_spells.compile_pack({})
+    check(stats['sha256']==base['rule_hash'],'Translation pack changed')
+    print('Verified',len(plans),'legacy test plans, payload, alias table and translation pack')
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--baseline',action='store_true')
+    parser.add_argument('--resources',action='store_true')
+    args=parser.parse_args()
+    check_layout(args.baseline)
+    if args.resources:
+        check_inputs()

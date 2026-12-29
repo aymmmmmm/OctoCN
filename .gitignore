@@ -9,3 +9,6 @@
 __pycache__/
 .vs/
 .env*
+._*
+.DS_Store
+/artifacts/

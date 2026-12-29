@@ -2,7 +2,7 @@
 
 适用于 **OctoWoW Forever 1.60.1.70938 prod20 · Windows x64**。在同一个程序中安装中文、管理账号和启动游戏。安装与启动分开进行，安装完成后不会自动进入游戏。
 
-**[下载 5.7.0 x64 程序](releases/5.7.0/OctoCN-5.7.0-Unified-Experimental-x64.exe)** · [SHA-256 校验值](releases/5.7.0/SHA256.txt) · [使用说明](experiments/5.7.0/使用说明-5.7.0.txt) · [验收范围](docs/5.7.0.md)
+**[下载 5.7.0 x64 程序](https://github.com/aymmmmmm/OctoCN/blob/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/OctoCN-5.7.0-Unified-Experimental-x64.exe)** · [SHA-256 校验值](https://github.com/aymmmmmm/OctoCN/blob/3a35f58bb99e8d8b4e4f560df7388c03e43d6b22/releases/5.7.0/SHA256.txt) · [使用说明](docs/使用说明-5.7.0.txt) · [验收范围](docs/5.7.0.md)
 
 ![5.7.0 桌面登录页，使用虚构账号离屏绘制](docs/5.7.0/login.png)
 
@@ -29,83 +29,21 @@
 
 「设置 → 启动诊断」显示配置回读结果。进入角色后用 `/run print(GetLocale())` 检查实际语言。完全退出后再试一次，确认两次均返回 `zhCN`。
 
-本版已通过隔离离线回归。完整安装还原、真实账号填写、登录及连续启动后的语言仍待实机验收。请保留旧版程序与备份。
+[原版验收](docs/5.7.0.md)与[整合后复核](docs/integration.md)分别记录。完整安装还原、真实账号填写、登录及连续启动后的语言仍待实机验收。请保留旧版程序与备份。
 
-## 版本与源码
+## 开发与兼容
 
-- [5.7.0 源码与构建说明](experiments/5.7.0/README.md) · [汉化管理预览](docs/5.7.0/localization.png) · [版本记录](CHANGELOG.md)
-- [5.6.7 中文启动实验版](docs/5.6.7.md) · [5.6.7 实机记录](experiments/5.6.7/MILESTONE.md)
+当前只维护一套 5.7.0 源码。旧版安装记录、中文资源和本地账号格式仍需兼容。查看[构建与测试](docs/build.md)、[历史功能核对表](docs/integration.md)及[版本记录](CHANGELOG.md)。
 
-本分支的 5.7.0 源码在 `experiments/5.7.0/`。仓库根目录的源码和构建命令仍对应 5.5.12.2。
+| 位置 | 职责 |
+|---|---|
+| [Core](src/Core/) | CASC、原生资源、数据表与校验 |
+| [Installer](src/Installer/) | 安装、更新、还原、迁移及中断恢复 |
+| [Localization](src/Localization/) | 语言分支、脚本、字体、翻译和提示框 |
+| [Launcher](src/Launcher/) | 官方启动流程、配置回读与桌面快捷方式 |
+| [Accounts](src/Accounts/) | 客户端档案、登录记录和输入目标检查 |
+| [UI](src/UI/) | 桌面窗口、页面、交互与任务调度 |
+| [assets](assets/) · [data](data/) | 内嵌美术、资源索引和输入校验清单 |
+| [tools](tools/) · [tests](tests/) | 构建工具、离线用例和历史格式样本 |
 
-<details>
-<summary>5.5.12.2 历史安装与构建说明</summary>
-
-OctoWoW Forever 简体中文补丁，以下说明适用于 **5.5.12.2 热修测试版**，适用于 Windows x64。游戏仍通过官方启动器的 Play 进入。工具不直接启动游戏，不修改启动器、连接组件或 Config.wtf。
-
-> 已使用工具还原英文且核对通过，可直接检查文件并重装。若仅通过启动器修复，仍有旧事务时先按提示还原。保留备份和失效记录。
-
-[5.5.12.2 Windows x64 测试版](https://github.com/aymmmmmm/OctoCN/raw/main/releases/5.5.12.2/OctoCN-5.5.12.2-Guard-x64.exe) · [SHA-256 校验值](releases/5.5.12.2/SHA256.txt)
-
-## 现在能安装吗
-
-| 目录状态 | 下一步 |
-| --- | --- |
-| 首次安装、只剩备份或已成功还原 | 直接点「安装简体中文」。安装工具会先检查文件 |
-| 当前只有 OctoCN 提示插件 | 点「升级为原生中文」。正常还原英文会移除工具自带的提示插件，外部改动会保留 |
-| 5.5.12 系列已安装 | 点「检查中文」。若正常，不用重装。换选项先还原 |
-| 5.4 或 5.5.0 到 5.5.11 仍有活动记录 | 点「还原英文」核对旧备份，成功后再安装 |
-| 同一构建已恢复英文但仍有活动记录 | 先「还原英文」。以往多次失效只需额外确认本次重装 |
-| 上次操作中断 | 点「还原英文」撤回中断步骤。若仍有活动记录，按新提示继续 |
-| 官方已更换构建 | 退出启动器，检查文件，确认完整后点「热更后重装中文」 |
-| 下载未完成、原文件异常或记录冲突 | 先停止安装。完成更新或核对原文件和备份后重新检查 |
-
-按钮可用只表示可以开始检查。写入前仍会核对索引、分卷、空间和构建，不能据此判断新版本一定兼容。灰色选项当前不可更改。
-
-## 安装与还原
-
-1. 退出游戏和启动器，运行下载的 EXE，选择含 `Data` 和 `_forever_` 的游戏根目录。
-2. 若检测到 5.4 或 5.5.0 至 5.5.11（含 Guard）的旧版活动记录，先点「还原英文」。保留备份目录，避免叠装。
-3. 默认优先沿用玩家中文字体，并开启插件简中兼容。按需选择字体策略和插件设置后点「检查文件」，通过后安装简体中文。默认保留原版贴图，勾选可选项后才从战网目录读取符合条件的中文贴图。
-4. 同一构建有多次失效记录时，点「是」仅确认这一次安装。点「否」取消。若启动器反复下载原版，建议停止重装。
-5. 关闭工具，从官方启动器点击 Play。若只需要部分中文名称提示，可在未安装原生补丁时选择「仅装提示」。
-
-## 跨阶段更新
-
-大版本更新前建议先还原英文。若启动器已升级，等更新完成并退出启动器，再检查文件。构建、索引和分卷一致时可按新版重新合入。
-
-- 重装中断时，第一次「还原英文」只撤回未完成的操作。若还有旧记录，请再次检查。
-- 发现下载残留、混合索引或旧分卷仍被引用时，工具会停止。请先完成官方更新及校验，避免手工复制旧索引。
-- 新增或改写的内容可能保留英文。差异报告位于游戏目录下的 `OctoCN-Community5512/backups/<事务编号>/changes.txt`。
-- 第三方插件仍可能按 enUS 选择语言。未来阶段的构建格式和启动器规则需要重新验证。
-
-## 开发与离线回归
-
-需要 Git 完整历史、可从命令行运行的 Lua、Windows x64、Python 3.12 和 .NET Framework 4.x 的 64 位 C# 编译器。脚本仅使用 Python 标准库。
-
-`releases/5.5.12.2/` 包含离线回归的测试程序和校验值。从源码构建需另备私有输入，包括 `OctoCN-5.5.1-PlayerTest.zip`，将它放入仓库的 `private/` 目录，或将环境变量 `OCTOCN_INPUT` 指向存放该文件的目录。脚本按 [payload.lock.json](payload.lock.json) 校验压缩包、程序和载荷，只提取数据，不执行旧版程序。
-
-私有数据根目录默认为 `private/v5`，可用 `OCTOCN_DATA` 指定。需要 `legacy5875/pre52/private/` 中的 `天赋关联.csv` 和 `战斗说明比对.csv`。还需要 `legacy5875/revision511/private/baseline/5613055.z` 和 `replies/private/天赋名称核对.csv`。
-
-```powershell
-python -X utf8 -B build_offline.py --check
-python -X utf8 -B build_offline.py
-```
-
-第一条运行完整离线回归。第二条通过相同回归后在 `dist/` 生成测试包，不覆盖已存在的同名 ZIP。每次运行的 JSON 报告也保存在该目录。
-
-## 代码导航
-
-| 模块 | 作用 |
-| --- | --- |
-| Display5512.lua、Tooltip556.lua | 插件语言兼容、任务及聊天文字、动态提示 |
-| Fonts558.cs、Guard557.cs | 字体策略、原版记录及暂存分卷核对 |
-| Window.cs、Install.cs | 界面、安装事务、回读和还原 |
-| RestoreGuard.cs、Updates.cs、Difference.cs | 还原核验、更新检查、文件归属、跨版本差异 |
-| DynamicPatchers.cs、Schema.cs | 按行合入译文、识别移动的文本列 |
-| CascEngine.cs、CascBuilders.cs、Resources.cs | 资源读写、索引构建、英文分支引用和内容校验 |
-| Phases.cs、Recovery.cs、TextureCases.cs | 合成升级、故障恢复和贴图边界测试 |
-
-详见 [版本历史](CHANGELOG.md) 和 [5.5.12 原版使用与验收说明](docs/5.5.12.md)。
-
-</details>
+在仓库根目录运行 `python -B octocn.py check --baseline` 可检查整合版是否保留全部原始构建输入。Windows 完整回归入口为 `python -B octocn.py verify`。不要将私人词库、账号、真实客户端、测试输出和 EXE 提交到源码分支。

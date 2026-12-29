@@ -1,2 +1,34 @@
 * text=auto eol=lf
-/releases/**/*.exe binary
+*.png binary
+*.gz binary
+*.exe binary
+*.zip binary
+
+# Preserve the raw build inputs of the 5.7.0 release.
+/data/payload.lock.json text eol=crlf
+/src/Core/AliasScan.cs text eol=crlf
+/src/Core/CascBuilders.cs text eol=crlf
+/src/Core/CascEngine.cs text eol=crlf
+/src/Core/NativeAssets.cs text eol=crlf
+/src/Core/NativeProjection.cs text eol=crlf
+/src/Core/NativeReadback.cs text eol=crlf
+/src/Core/NativeRoot.cs text eol=crlf
+/src/Core/NativeTables.cs text eol=crlf
+/src/Core/Resources.cs text eol=crlf
+/src/Installer/Guard557.cs text eol=crlf
+/src/Installer/Incremental.cs text eol=crlf
+/src/Installer/Legacy54.cs text eol=crlf
+/src/Installer/RestoreGuard.cs text eol=crlf
+/src/Installer/Updates.cs text eol=crlf
+/src/Localization/Display5512.lua text eol=crlf
+/src/Localization/DualLocale.cs text eol=crlf
+/src/Localization/DynamicPatchers.cs text eol=crlf
+/src/Localization/Reviewed560.lua text eol=crlf
+/src/Localization/ScriptAnchors.cs text eol=crlf
+/src/Localization/ScriptScopes.cs text eol=crlf
+/src/Localization/Tooltip556.lua text eol=crlf
+/tests/lua/lab_matrix.lua text eol=crlf
+/tests/lua/test560.lua text eol=crlf
+/tools/compile_spells.py text eol=crlf
+/tools/lab_copy.py text eol=crlf
+/tools/spell_templates.py text eol=crlf
