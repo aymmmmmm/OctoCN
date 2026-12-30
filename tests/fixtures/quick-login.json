@@ -7,12 +7,12 @@
   "src/Launcher/Launch.cs": "cdb42caf47f8a645b84992300ccf562f05551489a34fbcf611ca0c28afe4a3cc",
   "src/UI/AccountsView.cs": "6d7779bb9cb740134c5c94627a0ed79a75de7644848ba5af9012441702a08b9d",
   "src/UI/Desktop.cs": "5b478517729c5f58d175a703025b031a2204708842561acdb5ae3c70f1625ad7",
-  "src/UI/Draw.cs": "4b833640d694d6775ea45ee44a726b2926b4c19d9bf9aa9230963dc755490d85",
+  "src/UI/Draw.cs": "7aad8684c7fe06cc157f07e1d79ad31380cc7c2196b489363f8877d306237f1b",
   "src/UI/Guide.cs": "99c682de5edae12e35a725a68d58a886f818b3e6816c800b543a8faeb54ddd57",
   "src/UI/Input.cs": "aa7fc469db0d27c0587e60afb410e3c7a72f1aebe014d95adc19b4cb261e06ab",
   "src/UI/LoginWindow.cs": "f6b7d6a6664480d4a1e2aaf8fd260020468fd2872fe7eff71110ce3a469d42ab",
   "src/UI/Pages.cs": "b5f5672d56996eda271d726abe3f468f074452a9b11d22b517bd820a1e98f1c9",
   "src/UI/Session.cs": "7d9155ba94df917bd27292e1ea0581bcb6301701ef0433e2514cbcd7be011b02",
   "src/UI/TaskRunner.cs": "07bba17fda3c4b29e23f403494e633d47d6f6722e6297c461b4db409a16e9e1a",
-  "src/UI/Window.cs": "f2cb6245f08443e8806ffcd75cb638becff78a1a802c3a2b9d150975dffa0ecf"
+  "src/UI/Window.cs": "79544e696508999735ebe1af7358a976a60897e52aec53f57a96ebbe26c446e3"
 }

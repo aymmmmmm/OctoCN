@@ -4,18 +4,22 @@
 
 OctoCN 为 OctoWoW Forever 提供简体中文汉化、桌面账号管理和游戏启动入口。安装完成后，由你决定何时启动游戏。
 
-## 5.7.0 汉化预览版 2
+## 5.7.0 汉化预览版 3
 
-**[下载 Windows x64 预览安装包（ZIP，20.1 MiB）](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.2/OctoCN-5.7.0-Localization-Preview.2-x64.zip)** · [ZIP 校验值](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.2/OctoCN-5.7.0-Localization-Preview.2-x64.zip.sha256) · [发布说明](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.0-preview.2)
+**[下载 Windows x64 预览安装包（ZIP，20.1 MiB）](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.3/OctoCN-5.7.0-Localization-Preview.3-x64.zip)** · [ZIP 校验值](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.3/OctoCN-5.7.0-Localization-Preview.3-x64.zip.sha256) · [发布说明](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.0-preview.3)
 
-适用于 OctoWoW Forever 1.60.1.70938 prod20。本版修订了 58 处任务文本，为 154 个 NPC 补上中文称号，并修正部分物品、技能和场景物件的提示。保留预览版 1 的双击快捷登录，包内附离线图文指南。
+ZIP SHA-256　`4028a52bb716874a9e080baa4878eef3e9b53099bb630c770023b981f1882165`
 
-**安装或升级**　退出游戏和启动器，解压后运行新版 EXE，确认窗口标题中显示「5.7.0 汉化预览版 2」。
+适用于 OctoWoW Forever 1.60.1.70938 prod20。本版改进安装兼容性，减少旧记录、可选贴图或登录页文字变化造成的安装中断，并提前检查索引和暂存目录冲突。
+
+**安装或升级**　保留原版程序和还原备份，退出游戏和官方启动器。解压后运行新版 EXE，确认窗口标题中显示「5.7.0 汉化预览版 3」。
 
 - 首次安装时，在「汉化管理」选择客户端目录，点「安装中文」。
-- 已装 5.7.0 原版或预览版 1 时，逐个选择原客户端目录，在「汉化管理」点「检查文件」，按提示点「升级中文」。只替换 EXE 不会更新游戏内译文。
+- 已装预览版 2 或更早版本时，逐个选择原客户端目录，在「汉化管理」点「检查文件」，按提示点「升级中文」。只替换 EXE 不会更新游戏内译文。
 
-> **测试提示**　已通过离线检查，尚待 Windows 实机验证。请保留原版程序和还原备份。进入游戏确认语言为 `zhCN`，重点检查接取、追踪和交付时的任务目标，以及鼠标悬停时的 NPC 称号。
+> **安装失败时**　请在切换客户端或关闭程序前点「操作详情 → 导出诊断」。本地报告分别记录本次故障和导出时的文件状态。若看到 `data.091 10/16`，表示索引仅引用了 16 个分段头中的 10 个，无法据此判断分卷文件是否缺失。安装仍要求 `16/16`，请勿手动删除分卷。
+
+本版已通过离线检查，尚待 Windows 实机验证。包含[预览版 2](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.0-preview.2)的 58 处任务修订和 154 个 NPC 称号汉化。
 
 [玩家图文指南](docs/玩家图文指南.md) · [离线单文件](docs/guide/OctoCN-玩家图文指南.html) · [反馈问题](https://github.com/aymmmmmm/OctoCN/issues/new)
 
@@ -69,7 +73,7 @@ OctoCN 为 OctoWoW Forever 提供简体中文汉化、桌面账号管理和游�
 | [assets](assets/) · [data](data/) | 内嵌美术、资源索引和输入校验清单 |
 | [tools](tools/) · [tests](tests/) | 构建工具、离线用例和历史格式样本 |
 
-在仓库根目录运行以下命令可核对预览版的 65 项生产构建输入。此检查无需游戏客户端。
+在仓库根目录运行以下命令可核对预览版的 66 项生产构建输入。此检查无需游戏客户端。
 
 ```sh
 python -B octocn.py check --baseline
