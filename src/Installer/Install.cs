@@ -446,6 +446,8 @@ internal sealed partial class Installer {
 
     sealed class DonorProbeSummary {
         public bool HasDonor;
+        public string ProbeBuild;
+        public uint[] ProbeGenerations;
         public string DonorVersion = "未选择";
         public int ExactMatches;
         public int CrossVersionFidMatches;
@@ -503,6 +505,8 @@ internal sealed partial class Installer {
 
 #if DUAL_LOCALE || (TEST && OFFLINE_LAB)
             if(NativeLab){
+                sum.ProbeBuild=dStore.BuildKey;
+                sum.ProbeGenerations=(uint[])dStore.ActiveIdxGenerations.Clone();
                 foreach(var slot in exactCandidates)sum.ExactLocsByAssetIdx.Add(slot.Item1,slot.Item2);
                 sum.ExactMatches=exactCandidates.Count;
                 return sum;
@@ -649,6 +653,7 @@ internal sealed partial class Installer {
     sealed class DynamicMergePlan {
         public bool ContainerSupported;
         public string IncompatReason = "";
+        public Exception Cause;
         public byte[] OrigRoot;
         public byte[] OrigVfsRoot;
         public byte[] OrigLanguage, LanguageKey;
@@ -661,6 +666,8 @@ internal sealed partial class Installer {
         public int Fonts,CoveredFonts;
         public readonly List<string> FontReport=new List<string>();
         public bool DynamicTooltip,Login,PluginChinese;
+        public bool FreshDual;
+        public byte[] OriginalLoginKey;
         public int ExactBaselineDb2Tables;
         public int HotfixMergedDb2Tables;
         public int UnchangedDonorDb2Tables;
@@ -694,13 +701,25 @@ internal sealed partial class Installer {
 
     const int LoginFile=5612756;
     internal static byte[] TranslateLogin(byte[] raw){
+        bool changed;
+        return TranslateLogin(raw,out changed);
+    }
+    static byte[] TranslateLogin(byte[] raw,out bool changed){
+        changed=false;
         if(raw==null || raw.Length>2097152 || Array.IndexOf(raw,(byte)0)>=0)return null;
         var utf8=new UTF8Encoding(false,true);
         string text=utf8.GetString(raw);
         // Patch a single stock Octo label. No edits to input, events or navigation.
-        const string label="self.UI.AccountEditBox.Label:SetText(\"Account\")";
-        int at=text.IndexOf(label,StringComparison.Ordinal);
-        if(at<0 || at!=text.LastIndexOf(label,StringComparison.Ordinal) || !LuaPatcher.Statement(text,at,label.Length))return null;
+        const string call="self.UI.AccountEditBox.Label:SetText(";
+        const string stock=call+"\"Account\")";
+        // Retain the original stock anchor rules. Only the unmodified fallback needs a unique call.
+        string anchor=text.Contains(stock)?stock:call;
+        int at=text.IndexOf(anchor,StringComparison.Ordinal);
+        if(at<0 || at!=text.LastIndexOf(anchor,StringComparison.Ordinal))return null;
+        var caption=Regex.Match(text.Substring(at+call.Length),"^\"[A-Za-z][A-Za-z0-9 .:_-]{0,62}\"\\)");
+        if(!caption.Success)return null;
+        string label=call+caption.Value;
+        if(!LuaPatcher.Statement(text,at,label.Length))return null;
         int line=text.LastIndexOf('\n',at)+1;
         string prefix=text.Substring(line,at-line).Trim();
         if(prefix!="" && prefix!="self.UI.AccountEditBox:SetText(\"\");")return null;
@@ -708,6 +727,7 @@ internal sealed partial class Installer {
         string tail=text.Substring(at+label.Length,end-at-label.Length).Trim();
         if(tail.StartsWith(";",StringComparison.Ordinal))tail=tail.Substring(1).Trim();
         if(tail!="" && !tail.StartsWith("--",StringComparison.Ordinal))return null;
+        if(label!=stock){changed=true;return null;}
         const string replacement=@"self.UI.AccountEditBox.Label:SetText(""账号"");
         do
             local captions={Database=""数据库"",Community=""社区"",Menu=""菜单"",Support=""支持"",Website=""官网"",News=""新闻"",Forums=""论坛""}
@@ -732,27 +752,55 @@ internal sealed partial class Installer {
         end";
         return utf8.GetBytes(text.Substring(0,at)+replacement+text.Substring(at+label.Length));
     }
-    static void AddLogin(CascStoreReader store,DynamicMergePlan mp,Dictionary<string,List<byte[]>> enc,bool emit){
+    static bool OriginalLoginRoute(byte[] tree,byte[] ck,byte[] ek,int raw,int packed,bool firstEncoding){
+        string path=RootBuilder.VName(LoginFile,ck);
+        int hits=0;
+        bool valid=false;
+        TvfsBuilder.WalkTvfsAny(tree,(name,p,c,x,y)=>{
+            if(name!=path)return;
+            hits++;
+            valid=CascHash.ReadBE32(tree,p+5)==raw && CascHash.ReadBE32(tree,c+15)==raw &&
+                CascHash.ReadBE32(tree,c+9)==packed && CascHash.CompareBytes(tree,c+19,ck,0,16)==0 &&
+                CascHash.CompareBytes(tree,c,ek,0,9)==0;
+        });
+        // Without a TVFS entry the unmodified ROOT must resolve via Encoding.
+        return hits==0?firstEncoding:hits==1 && valid;
+    }
+    void AddLogin(CascStoreReader store,DynamicMergePlan mp,Dictionary<string,List<byte[]>> enc,bool emit,byte[] tree){
         byte[] before;
         List<byte[]> keys;
         if(!mp.LiveEnCKeyByFid.TryGetValue(LoginFile,out before) || !enc.TryGetValue(CascHash.Hex(before),out keys))return;
+        Exception unreadable=null;
         foreach(byte[] key in keys){
             IdxLocation loc;
             if(!store.TryGetLocation(CascHash.Slice(key,0,9),out loc) || loc.Size>4*1024*1024)continue;
             try{
-                var next=TranslateLogin(BlteCodec.Decode(store.ReadBlob(loc),key,before));
-                if(next==null)return;
+                var sourceBlob=store.ReadBlob(loc);
+                var raw=BlteCodec.Decode(sourceBlob,key,before);
+                bool changed;
+                var next=TranslateLogin(raw,out changed);
+                if(next==null){
+                    if(changed && (mp.FreshDual || pairedReader) &&
+                       OriginalLoginRoute(tree,before,key,raw.Length,sourceBlob.Length,key==keys[0]))
+                        mp.OriginalLoginKey=key;
+                    return;
+                }
                 if(emit){
                     byte[] ck,ek;
                     var blob=BlteCodec.Encode(next,out ck,out ek);
                     mp.SharedUi.Add(LoginFile,new CascRecord{OldCKey=before,CKey=ck,EKey=ek,Blob=blob,RawSize=next.Length});
                 }
                 mp.Login=true;return;
-            }catch(InvalidDataException){}catch(DecoderFallbackException){}catch(IOException){}
+            }catch(InvalidDataException ex){unreadable=ex;}
+             catch(DecoderFallbackException ex){unreadable=ex;}
+             catch(IOException ex){unreadable=ex;}
         }
+        if(unreadable!=null && (NativeLab || pairedReader))
+            throw new InvalidOperationException("登录脚本原件无法验证。"+unreadable.Message,unreadable);
     }
     static readonly int[] FontIds = {615958,615960,615961,615962,615964,615970,615974};
     DynamicMergePlan BuildDynamicMergePlan(CascStoreReader baseStore, NativePayloadData native, bool encodeOutputs) {
+        Phase("语言清单");
         var mp = new DynamicMergePlan();
         try {
             Need(Baseline(baseStore)==official,"预检后原版语言发生变化。");
@@ -770,7 +818,8 @@ internal sealed partial class Installer {
                 return mp;
             }
             byte[] origVfsRoot = baseStore.ReadManifest("vfs-root");
-            byte[] originalLanguage = TvfsBuilder.Branch(baseStore, origVfsRoot, target,out mp.LanguageKey);
+            byte[] originalLanguage = TvfsBuilder.Branch(baseStore, origVfsRoot, target,out mp.LanguageKey,NativeLab);
+            if(originalLanguage==null)throw new LocaleUnavailable("TVFS 缺少 zhCN 语言分支。");
             if (origVfsRoot.Length < 38 || originalLanguage.Length < 46 || origVfsRoot[0] != 'T' || originalLanguage[0] != 'T' ||
                 TvfsBuilder.SpecWidth(originalLanguage)!=2) {
                 mp.IncompatReason = "TVFS 虚拟文件系统版本变化";
@@ -830,15 +879,24 @@ internal sealed partial class Installer {
 #endif
             var encMap = CascStoreReader.ParseEncodingCKeys(origEnc, wantedCKeys);
 #if DUAL_LOCALE || (TEST && OFFLINE_LAB)
-            if(NativeLab)NativeExtras(baseStore,native,mp,zh,encMap,encodeOutputs);
+            if(NativeLab){Phase("zhCN 附表与组件");NativeExtras(baseStore,native,mp,zh,encMap,encodeOutputs);}
 #endif
-            AddLogin(baseStore,mp,encMap,encodeOutputs);
+            mp.FreshDual=NativeLab && Requested==EntryMode.Fresh && replacement==null && upgrade==null &&
+                         !Installed && !HasSwitch && !Partial;
+            Phase("登录脚本");
+            AddLogin(baseStore,mp,encMap,encodeOutputs,originalLanguage);
+#if DUAL_LOCALE || (TEST && OFFLINE_LAB)
+            if(mp.FreshDual && mp.OriginalLoginKey!=null &&
+               !OriginalMatches(zh,LoginFile,mp.LiveEnCKeyByFid[LoginFile]))mp.OriginalLoginKey=null;
+#endif
             mp.Notes.Add(mp.Login?"登录脚本已适配":"登录脚本未找到可信锚点，保留原版");
+            Phase("字体映射");
             MapFonts(baseStore,mp,encMap,encodeOutputs,FontMode);
 
             using (var md5 = MD5.Create()) {
                 // 1. Dynamically merge all 252 DB2 tables!
                 foreach (var t in native.Db2Tables) {
+                    Phase("数据表 "+t.Fid);
                     byte[] liveEnCk;
 
                     if (!mp.LiveEnCKeyByFid.TryGetValue(t.Fid, out liveEnCk)) {
@@ -950,6 +1008,7 @@ internal sealed partial class Installer {
 
                 // 2. Dynamically patch all 45 built-in UI Lua scripts!
                 foreach (var u in native.UiScripts) {
+                    Phase("界面脚本 "+u.Fid);
                     byte[] liveUiCk;
                     if (!liveUiCKeyByFid.TryGetValue(u.Fid, out liveUiCk)) {
                         mp.SkippedUiScripts++;
@@ -994,7 +1053,7 @@ internal sealed partial class Installer {
 
                     bool uiUnchanged = CascHash.BytesEqual(liveUiCk, u.Base70938CKey);
                     var lres = LuaPatcher.Apply(u, liveUiRaw);
-                    if (!string.IsNullOrEmpty(lres.Note)) mp.Notes.Add(lres.Note);
+                    if (lres.Outcome!=LuaPatchOutcome.HostProviderOnly && !string.IsNullOrEmpty(lres.Note)) mp.Notes.Add(lres.Note);
 
                     if (lres.Outcome == LuaPatchOutcome.SkippedKeepOriginal) {
                         mp.SkippedUiScripts++;
@@ -1039,6 +1098,7 @@ internal sealed partial class Installer {
                 }
             }
 
+            Phase("核对候选完整性");
             if (mp.ExactBaselineDb2Tables + mp.HotfixMergedDb2Tables + mp.UnchangedDonorDb2Tables + mp.ExactBaselineUiScripts + mp.HotfixPatchedUiScripts == 0) {
                 mp.IncompatReason="未找到可合入的本地数据表或界面脚本";
                 return mp;
@@ -1047,7 +1107,7 @@ internal sealed partial class Installer {
                 Need(mp.ExactBaselineDb2Tables+mp.HotfixMergedDb2Tables+mp.UnchangedDonorDb2Tables+mp.Opaque.Count==native.Db2Tables.Count &&
                     mp.PassthroughEnglishDb2Tables==0 && mp.Extra.Count==2,"中文表清单不完整，保留现有版本。");
                 Need(mp.DynamicTooltip &&
-                    !mp.HostIncomplete && mp.Login && (mp.CoveredFonts==4 || FontMode==3),"简中脚本、登录或字体不完整，保留现有版本。");
+                    !mp.HostIncomplete && (mp.Login || mp.OriginalLoginKey!=null) && (mp.CoveredFonts==4 || FontMode==3),"简中脚本、登录或字体不完整，保留现有版本。");
             }
             if(replacement!=null && replacement.Healthy && mp.HostIncomplete &&
                replacement.Prior.Checks.Any(x=>x.StartsWith("RESOURCE|lua|5613055|",StringComparison.Ordinal)))
@@ -1056,9 +1116,10 @@ internal sealed partial class Installer {
             return mp;
         } catch (Exception ex) {
             mp.ContainerSupported = false;
+            mp.Cause=ex;
             mp.IncompatReason = ex.Message;
             return mp;
-        }
+        } finally {RecordCandidate(mp);}
     }
 
     static byte[] BuildUpdatedBuildConfig(CascStoreReader baseStore, Dictionary<string, CascRecord> manifests, out string newBuildKey) {
@@ -1152,26 +1213,31 @@ internal sealed partial class Installer {
         }
         {
             progress(6, "正在解析安装包中文词库与热更规则…");
+            Phase("读取内置词库");
             var native=ReadNative();
+            Phase("读取构建与索引");
             using (var baseStore = OpenBase()) {
                 if(superseded) VerifySnapshot(baseStore,upgrade);
+                Phase("基础索引与分卷");
                 CheckBaseIndexes(baseStore,null,true);
                 NoteHistory(baseStore.BuildKey);
                 SelectBaseline(baseStore);
                 VerifyBaseline(baseStore);
                 progress(10, "正在预演本机 252 张数据表与 45 份界面脚本动态合入…");
                 var mp = BuildDynamicMergePlan(baseStore, native, false);
+                if(!mp.ContainerSupported)Observation=FailureInfo("check",mp.Cause??new InvalidDataException(mp.IncompatReason));
+                Phase("检查可选贴图");
                 CheckOptionalArt();
                 var donorSum = ProbeDonor(native, progress);
                 int totalOpt = native.DonorAssets.Count;
                 int zhHits = donorSum.ExactMatches + donorSum.CrossVersionFidMatches;
 
                 string octoLine = mp.ContainerSupported
-                    ? FormatMergeSummary(baseStore, mp)
-                    : ("Octo " + baseStore.Version + "：底层容器不兼容 - " + mp.IncompatReason);
+                    ? "主分支 "+target.Code+"。"+FormatMergeSummary(baseStore, mp)
+                    : ("Octo " + baseStore.Version + " "+target.Code+" 候选未通过，" + mp.IncompatReason);
                 string donorLine = "战网资源 (" + donorSum.DonorVersion + ")：" +
                     (donorSum.HasDonor
-                        ? ("匹配中文贴图 " + zhHits + " / " + totalOpt +
+                        ? ("中文贴图候选 " + zhHits + " / " + totalOpt +
                            (donorSum.CrossVersionFidMatches > 0 ? "（含跨版本提取 " + donorSum.CrossVersionFidMatches + " 项）" : "") +
                            "，实际挂载数在安装后显示")
                         : "未选战网目录（将使用内置中文数据表与界面词库，贴图保留英文原图）");
@@ -1186,12 +1252,14 @@ internal sealed partial class Installer {
                 } else if (superseded) {
                     Result = "检测到新构建，合入预检通过。索引容量将在暂存阶段核对。\r\n" + octoLine + "\r\n" + donorLine;
                 } else if (!mp.ContainerSupported) {
-                    Result="不支持汉化安装，已停止写入。"+octoLine;
+                    Result=octoLine+(mp.Cause is LocaleUnavailable && official==Reference &&
+                        (Requested==EntryMode.Fresh || Requested==EntryMode.Addon)
+                        ?" 安装时将核对原版后尝试兼容分支，本次未验证该分支。":" 本次检查未写入资源。");
                 } else if (Partial) {
                     CheckAddonIntact();
                     Result = "当前已安装兼容提示插件，可直接升级为【简体中文】。\r\n" + octoLine + "\r\n" + donorLine;
                 } else {
-                    Result = "中文合入预检通过。暂存时逐桶预留 KMT 更新区。贴图超额保留原图，核心资源放不下时停止。" +
+                    Result = "主分支初检通过。暂存时核对兼容分支并逐桶预留 KMT 更新区。贴图超额保留原图，核心资源放不下时停止。" +
                         "\r\n" + octoLine + "\r\n" + donorLine;
                 }
             }
@@ -1221,12 +1289,14 @@ internal sealed partial class Installer {
 
         {
             progress(5, "正在加载安装包核心中文词库…");
+            Phase("读取内置词库");
             var native=ReadNative();
             if(updating) PrepareUpgrade();
             checkedBuildHash=replacement==null?CascHash.Sha256File(P(Build)):replacement.Prior.OrigFiles[Build];
             CascStoreReader probe;
+            Phase("读取构建与索引");
             try { probe = OpenBase(); }
-            catch (InvalidDataException ex) { throw new InvalidOperationException("本地资源不兼容，已停止写入。"+ex.Message); }
+            catch (InvalidDataException ex) { throw new InvalidOperationException("读取客户端构建或索引失败。"+ex.Message,ex); }
             using (var probeBase = probe) {
                 // The real checks run on the same pinned base used for the merge.
                 // Do not decode all the same manifests here and a second time in PinOriginal.
@@ -1256,6 +1326,7 @@ internal sealed partial class Installer {
     }
     void InstallNativeDynamic(NativePayloadData native) {
         CheckOptionalArt();
+        Phase("磁盘空间");
         CheckSpace();
         using(var inputs=new PinnedFiles()){
             InstallWithPinnedBase(native,inputs);
@@ -1308,16 +1379,18 @@ internal sealed partial class Installer {
         string origShmemSig = "absent";
         var newFilesHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         DynamicMergePlan mp;
-        string summaryLine;
+        string summaryLine,differencePath;
         int mappedTextures=0,quotaSkipped=0;
 #if DUAL_LOCALE || (TEST && OFFLINE_LAB)
         AliasPass aliasPass=null;
 #endif
         var includedExact=new HashSet<int>();
 
+        Phase("读取构建与索引");
         using (var baseStore = OpenBase()) {
             if(upgrade!=null) VerifySnapshot(baseStore,upgrade);
             Need(Baseline(baseStore)==official,"预检后原版语言已改变，请重新检查。");
+            Phase("基础索引与分卷");
             var verifiedLayout=CheckBaseIndexes(baseStore,null,true);
             oldGens = (uint[])baseStore.ActiveIdxGenerations.Clone();
             if(replacement!=null)AssertPrevious();
@@ -1325,6 +1398,7 @@ internal sealed partial class Installer {
             origBuildHash = CascHash.Sha256File(sourceInfo);
             Need(checkedBuildHash==origBuildHash && CascStoreReader.ActiveBuildKey(baseStore.RootDir)==baseStore.BuildKey,"预检后构建已改变，请重新检查。");
 
+            Phase("锁定与核对原件");
             PinOriginal(baseStore,inputs,planLines,null);
             if(replacement!=null){
                 foreach(var line in planLines.Where(l=>l.StartsWith("VOLUME|"))){
@@ -1339,9 +1413,11 @@ internal sealed partial class Installer {
             mp=BuildDynamicMergePlan(baseStore,native,true);
             if(!mp.ContainerSupported){
                 Unsupported=true;
-                throw new InvalidOperationException("本地资源不兼容，已停止写入。"+mp.IncompatReason);
+                if(mp.Cause is LocaleUnavailable)throw mp.Cause;
+                throw new InvalidOperationException("未生成可用的"+target.Code+"候选。"+mp.IncompatReason,mp.Cause);
             }
             Idle();CheckNoDownloads();
+            Phase("备份原件");
             progress(40, "正在备份本机当前构建配置与索引…");
             Atomic(BackupDir + Build, File.ReadAllBytes(sourceInfo), false);
             Need(CascHash.Sha256File(P(BackupDir + Build)) == origBuildHash, "备份 .build.info 校验失败。");
@@ -1371,13 +1447,10 @@ internal sealed partial class Installer {
             for (int b = 0; b < 16; b++) planLines.Add("OLDGEN|" + b + "|" + oldGens[b]);
 
             Atomic(PlanRel, Encoding.UTF8.GetBytes(string.Join("\n", planLines) + "\n"), false);
+            string stageFull=ReserveStage();
             SaveState("extracting");
 
             try {
-                string stageFull = P(StageDir);
-                Need(!Directory.Exists(stageFull), "暂存目录冲突。");
-                Directory.CreateDirectory(stageFull);
-
                 SaveEnvironment(baseStore,mp,planLines);
                 summaryLine = FormatMergeSummary(baseStore, mp);
 
@@ -1397,11 +1470,13 @@ internal sealed partial class Installer {
                 CascRecord pairRec=null;
 #if DUAL_LOCALE || (TEST && OFFLINE_LAB)
                 if(NativeLab){
+                    Phase("enUS 兼容分支");
                     progress(46,"独立合入 enUS 兼容分支…");
-                    pair=EnglishPair(baseStore,native);
+                    pair=EnglishPair(baseStore,native,mp);
                     core=core.Concat(pair.ChangedDb2AndAssets.Values).Concat(pair.SharedUi.Values);
                 }
 #endif
+                Phase("索引容量与可选贴图");
                 var quota=new TextureQuota(baseStore,core,optionalBytes,pair==null?4:5);
                 var known=KnownTextures(native);
 #if DUAL_LOCALE || (TEST && OFFLINE_LAB)
@@ -1448,11 +1523,13 @@ internal sealed partial class Installer {
                     }
                 }
                 quotaSkipped=quota.Skipped;
+                resources+="，贴图 "+mappedTextures+"，容量跳过 "+quotaSkipped;
                 ListResources(planLines,mp,native);
                 if(pair==null)PreserveArt(planLines);
 #if DUAL_LOCALE || (TEST && OFFLINE_LAB)
                 Projection projection=null;
                 if(NativeLab){
+                    Phase("原版资源与路由");
                     progress(49,"核对原版分支、模型、贴图和地图数据…");
                     aliasPass=new AliasPass{Pins=inputs};
                     projection=ResolveProjection(baseStore,mp,aliasPass);
@@ -1460,10 +1537,12 @@ internal sealed partial class Installer {
                     aliasPass.Rows=projection.Files;
                 }
 #endif
-                WriteDifferenceReport(baseStore,mp,native,mappedTextures,quotaSkipped);
+                Phase("输出差异报告");
+                differencePath=WriteDifferenceReport(baseStore,mp,native,mappedTextures,quotaSkipped);
                 var missingFallbacks = new Dictionary<int,FallbackSpec>();
 
                 // 2. Build ROOT, vfs-9, vfs-root, and Encoding in memory!
+                Phase("生成清单");
                 progress(52, "正在构建 "+target.Code+" 中文资源索引 与 TVFS 虚拟文件系统…");
                 Dictionary<int, byte[]> customEnRefs=null;
                 byte[] newRootRaw;
@@ -1541,6 +1620,7 @@ internal sealed partial class Installer {
                 };
 
                 // 3. Write new overlay data volumes after the last fully indexed volume.
+                Phase("写入暂存分卷");
                 progress(66, "正在写入中文数据分卷…");
                 List<string> createdVolumes;
                 List<string> createdIndices;
@@ -1570,6 +1650,7 @@ internal sealed partial class Installer {
                     encRec.Blob = null;
                     writer.Finish();
                     createdVolumes = new List<string>(writer.CreatedVolumeRelPaths);
+                    Phase("生成同代索引");
                     progress(80, "正在生成同代索引与构建配置…");
                     createdIndices = OverlayArchiveWriter.BuildIndices(writer.Entries, baseStore, stageFull, out newGens);
                 }
@@ -1619,6 +1700,7 @@ internal sealed partial class Installer {
 
                 Atomic(PlanRel, Encoding.UTF8.GetBytes(string.Join("\n", planLines) + "\n"), true);
                 if(reuseCfg) Atomic(StageDir+newCfgRel,newCfgBytes,false);
+                Phase("暂存回读");
                 progress(83,"正在逐项验证暂存表、脚本、字体和贴图…");
                 CheckStage(LoadPlan());
                 VerifyInstalledCascReadback(stageFull
@@ -1627,18 +1709,21 @@ internal sealed partial class Installer {
 #endif
                 );
                 if(reuseCfg) File.Delete(P(StageDir+newCfgRel));
-            } catch {
+            } catch(Exception err) {
+                string failedPhase=phase;
                 baseStore.Dispose();
                 try { Restore(); }
-                catch (Exception recErr) { throw new InvalidOperationException("安装中断。请关闭游戏后重新运行并点击还原英文。\n" + recErr.Message); }
+                catch (Exception recErr) { throw new InvalidOperationException("安装中断。请关闭游戏后重新运行并点击还原英文。\n" + err.Message + "\n" + recErr.Message,err); }
+                finally{phase=failedPhase;}
                 throw;
             }
         }
 
         // 4. Commit staged files into live directory under transaction journal!
         try {
+            Phase("发布前复核");
             progress(86, "暂存完成，正在复核文件归属并准备切换…");
-            if(replacement!=null)SwitchReplacement();
+            if(replacement!=null){SwitchReplacement();Phase("发布前复核");}
             Idle();
             Need(CascHash.Sha256File(P(Build)) == origBuildHash, "安装期间 .build.info 被外部修改，已中止。");
             if (origShmemSig != "absent") Need(File.Exists(P(Mem)) && CascHash.Sha256File(P(Mem)) == origShmemSig, "安装期间 shmem 缓存被修改，已中止。");
@@ -1659,6 +1744,7 @@ internal sealed partial class Installer {
             }
             Idle();
             CheckNoDownloads();
+            Phase("提交同代索引");
             ValidateBeforeSwitch(commit,origBuildHash,origShmemSig);
             int switched=0;
             foreach(var k in commit.OrigFiles.Keys.Where(IsIndex)){
@@ -1677,6 +1763,7 @@ internal sealed partial class Installer {
             Need(CascHash.Sha256File(P(StageDir+Build))==commit.NewFiles[Build],"暂存构建指针已改变。");
             Atomic(Build, File.ReadAllBytes(P(StageDir + Build)), true);
 
+            Phase("安装后回读");
             progress(93, "正在从游戏目录独立回读验证新索引与中文资源…");
             foreach (var kv in newFilesHashes) {
                 Need(File.Exists(P(kv.Key)) && CheckedHash(kv.Key) == kv.Value, "部署后文件校验不匹配: " + kv.Key);
@@ -1705,10 +1792,11 @@ internal sealed partial class Installer {
                 "• " + summaryLine + "\r\n" +
                 (NativeLab?"• 可选原版资源：":"• 美术贴图：") + (donorSum.HasDonor
                     ? ((NativeLab?"从战网原件补齐 ":"战网贴图挂载 ") + mappedTextures + " 个文件 ID，未匹配资源沿用原版")
-                    : (NativeLab?"未选战网目录，保留原版贴图":"未选战网目录，地图与载入贴图保留英文原图"))+(quotaSkipped==0?"":"\r\n• KMT 容量保护，"+quotaSkipped+" 个贴图候选保留原图。")+"\r\n差异报告："+P(BackupDir+"changes.txt")+post+
+                    : (NativeLab?"未选战网目录，保留原版贴图":"未选战网目录，地图与载入贴图保留英文原图"))+(quotaSkipped==0?"":"\r\n• KMT 容量保护，"+quotaSkipped+" 个贴图候选保留原图。")+(differencePath==""?"":"\r\n差异报告："+differencePath)+post+
                 "\r\n复用资源 "+ReusedAssets+" 项。"+(mp.HostIncomplete?"提示脚本不完整，未安装辅助插件。":"");
             SaveAssets();
         } catch (Exception err) {
+            string failedPhase=phase;
             bool journal=HasSwitch;
             try {
                 if(journal)RecoverSwitch(false);
@@ -1716,14 +1804,15 @@ internal sealed partial class Installer {
             }
             catch (Exception recErr) {
                 if(HasSwitch)throw new InvalidOperationException("升级中断，已保留恢复记录。请关闭游戏后重新打开工具，选择「恢复安装」。\n"+recErr.Message,err);
-                throw new InvalidOperationException("安装未完成。请关闭游戏后重新打开本工具选择还原英文。\n" + err.Message + "\n" + recErr.Message);
+                throw new InvalidOperationException("安装未完成。请关闭游戏后重新打开本工具选择还原英文。\n" + err.Message + "\n" + recErr.Message,err);
             }
+            finally{phase=failedPhase;}
             if(journal)throw new InvalidOperationException("本次升级已停止。"+Result+"\n"+err.Message,err);
             if(replacement!=null){
                 string outcome=replacement.Released ? (replacement.Healthy?"已回读并恢复升级前的中文。":"已撤回本次安装，请检查原版文件。"):"已撤回候选文件，请核对当前安装记录。";
-                throw new InvalidOperationException("安装未完成。"+outcome+"\n"+err.Message);
+                throw new InvalidOperationException("安装未完成。"+outcome+"\n"+err.Message,err);
             }
-            throw new InvalidOperationException("安装未完成，已自动撤回全部更改。\n" + err.Message);
+            throw new InvalidOperationException("安装未完成，已自动撤回全部更改。\n" + err.Message,err);
         }
     }
 
@@ -1821,6 +1910,20 @@ internal sealed partial class Installer {
 
     void EndTransaction() {
         File.Move(P(Journal), P(BackupDir + "finished-" + Guid.NewGuid().ToString("N") + ".txt"));
+    }
+
+    string ReserveStage(){
+        // Claim an empty staging directory before any journal can trigger cleanup.
+        // Move never adopts an existing destination, even if it appears after the check.
+        string stage=P(StageDir).TrimEnd(Path.DirectorySeparatorChar);
+        string draft=P(BackupDir+"empty-stage");
+        Need(!Directory.Exists(stage) && !File.Exists(stage) && !Directory.Exists(draft),"暂存目录冲突，已保留原件。");
+        Directory.CreateDirectory(Path.GetDirectoryName(stage));
+        Directory.CreateDirectory(draft);
+        CheckTree(draft);
+        Need(!Directory.EnumerateFileSystemEntries(draft).Any(),"暂存目录冲突，已保留原件。");
+        Directory.Move(draft,stage);
+        return stage;
     }
 
     void ClearStage(IEnumerable<string> knownRels) {
@@ -1932,6 +2035,7 @@ internal sealed partial class Installer {
     }
 
     void Restore() {
+        Phase("还原前复核");
         progress(8, "正在核对安装事务记录与原始备份…");
         if (!Installed) {
             Need(File.Exists(P(Build)), "未找到 .build.info。");
@@ -1967,6 +2071,7 @@ internal sealed partial class Installer {
             VerifyBackupFiles(plan);
             PreflightEnglish(plan,pins);
             string primary=plan.BaseLanguage==LanguageBranch.Chinese?"原版简体中文":"英文";
+            Phase("还原构建指针");
             progress(25,"正在复核当前构建并切回"+primary+"…");
             CheckRestoreOwnership(plan,curBuildHash,marker);
             if(plan.SameIndex && File.Exists(P(Mem))){
@@ -1993,6 +2098,7 @@ internal sealed partial class Installer {
                 Need(CascHash.Sha256File(P(Mem)) == plan.CacheSig, "恢复 shmem 校验失败。");
             }
     
+            Phase("还原索引与分卷");
             progress(55,"正在回读"+primary+"构建并核对分卷引用…");
             Idle();CheckNoDownloads();
             GuardRestoreIndexes(plan);
@@ -2014,6 +2120,7 @@ internal sealed partial class Installer {
                 try{RemoveAddon();}catch(Exception e){warning=" 已保留提示插件。"+e.Message;}
             }
             ClearStage(plan.NewFiles.Keys);
+            Phase("还原后回读");
             progress(95,"正在独立回读"+primary+"索引、配置与核心资源…");
             CheckRestored(plan);
             Need(CascHash.Sha256File(P(Journal))==restoringMarker,"还原期间事务记录已变化。");

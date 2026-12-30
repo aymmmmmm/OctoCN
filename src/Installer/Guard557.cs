@@ -40,13 +40,35 @@ internal sealed partial class Installer {
             "\napp.asar="+Component(Path.Combine(folder,"resources","app.asar"))+
             "\nsvptr="+Component(Path.Combine(Root,"_piece","svptr-install.exe"))+"\n";
     }
+    // Only auxiliary files qualify. Path validation, disk and integrity errors must propagate.
+    static bool HistoryAccessError(Exception ex){
+        return ex is UnauthorizedAccessException || (ex is IOException &&
+               (ex.HResult==unchecked((int)0x80070020) || ex.HResult==unchecked((int)0x80070021)));
+    }
+    string ReadHistoryText(string path){
+        if(!File.Exists(path))return "";
+        try{return File.ReadAllText(path);}
+        catch(Exception ex){
+            if(!HistoryAccessError(ex) && !(ex is FileNotFoundException) && !(ex is DirectoryNotFoundException))throw;
+            CheckTree(path);
+            riskNote+="上次环境记录暂不可读，已跳过历史对比。\r\n";
+            return "";
+        }
+    }
+    bool WriteHistory(string rel,byte[] data){
+        string path=P(rel);
+        try{Atomic(rel,data,false);return true;}
+        catch(Exception ex){
+            if(!HistoryAccessError(ex))throw;
+            CheckTree(path);
+            if(File.Exists(path) || Directory.Exists(path))throw;
+            return false;
+        }
+    }
     string LastEnvironment(){
-        string last=P(Store+"/last.txt");
-        if(!File.Exists(last))return "";
-        var id=File.ReadAllText(last).Trim();
+        var id=ReadHistoryText(P(Store+"/last.txt")).Trim();
         if(!Regex.IsMatch(id,@"^[a-f0-9]{32}\z"))return "";
-        var file=P(Store+"/backups/"+id+"/"+EnvironmentFile);
-        return File.Exists(file)?File.ReadAllText(file):"";
+        return ReadHistoryText(P(Store+"/backups/"+id+"/"+EnvironmentFile));
     }
     void ObserveComponents(){
         componentSnapshot=Components();
@@ -74,7 +96,8 @@ internal sealed partial class Installer {
             "\nvolumes="+entries.Length+"\nmaxVolume="+store.MaxArchiveNumber+"\n";
         for(int b=0;b<16;b++)
             snapshot+="idx"+b+"="+store.ActiveIdxGenerations[b]+" "+CascHash.Hex(store.ActiveIdxBytes[b].Skip(12).Take(4).ToArray())+" "+CascHash.Sha256Hex(store.ActiveIdxBytes[b])+"\n";
-        Atomic(BackupDir+EnvironmentFile,Encoding.UTF8.GetBytes(snapshot),false);
+        if(!WriteHistory(BackupDir+EnvironmentFile,Encoding.UTF8.GetBytes(snapshot)))
+            riskNote+="本次环境摘要未保存，下次可能无法比较组件变化。\r\n";
     }
 
     // One receipt per lost installation. Never count a check, a failed attempt,
@@ -84,16 +107,26 @@ internal sealed partial class Installer {
         return Store+"/resets/"+key+"/";
     }
     int ResetCount(string key){
-        try {
-            var files=new[]{ResetDir(key),V5511+"/resets/"+key+"/",V5510+"/resets/"+key+"/",V559+"/resets/"+key+"/",V558+"/resets/"+key+"/",V557+"/resets/"+key+"/"}.Where(d=>Directory.Exists(P(d))).SelectMany(d=>Directory.GetFiles(P(d),"*.txt"));
-            return files.Count(f=>Regex.IsMatch(Path.GetFileName(f),@"^[a-f0-9]{32}\.txt\z"));
-        }catch(DirectoryNotFoundException){return 0;}
+        var dirs=new[]{ResetDir(key),V5511+"/resets/"+key+"/",V5510+"/resets/"+key+"/",V559+"/resets/"+key+"/",V558+"/resets/"+key+"/",V557+"/resets/"+key+"/"}.Select(P).ToArray();
+        int count=0;
+        foreach(string dir in dirs){
+            try{
+                count+=Directory.GetFiles(dir,"*.txt").Count(f=>Regex.IsMatch(Path.GetFileName(f),@"^[a-f0-9]{32}\.txt\z"));
+            }catch(DirectoryNotFoundException){continue;}
+             catch(Exception ex){
+                if(!HistoryAccessError(ex))throw;
+                return -1; // Unknown must not bypass the retry prompt.
+            }
+        }
+        return count;
     }
     internal Func<string,bool> ConfirmRetry;
     const string RetryAdvice="同一构建的中文曾多次失效。检查通过后可手动确认重装，启动器可能再次下载原版文件。";
+    const string UnknownLosses="无法核实历史失效次数，启动器可能再次下载原版文件。";
     void NoteHistory(string key){
         int n=ResetCount(key);
-        if(n>0)riskNote+=(n>=2?RetryAdvice:"同一构建的中文曾失效一次，可继续安装。")+"\r\n";
+        if(n<0)riskNote+=UnknownLosses+"\r\n";
+        else if(n>0)riskNote+=(n>=2?RetryAdvice:"同一构建的中文曾失效一次，可继续安装。")+"\r\n";
     }
     string approvedBuild;
     int approvedLosses;
@@ -105,16 +138,16 @@ internal sealed partial class Installer {
         AskRetry(n);
     }
     void AskRetry(int n){
-        if(n<2)return;
-        string question="当前构建有 "+n+" 次中文失效记录。启动器可能再次下载原版文件，导致中文失效。\n\n"+
+        if(n>=0 && n<2)return;
+        string question=(n<0?UnknownLosses:"当前构建有 "+n+" 次中文失效记录。启动器可能再次下载原版文件，导致中文失效。")+"\n\n"+
             "是否继续本次安装？选「否」将保留当前文件。若反复下载，请暂停重装并保留报告。";
         if(ConfirmRetry==null || !ConfirmRetry(question))
             throw new OperationCanceledException("本次重装未确认，未写入汉化文件。");
     }
     void ConfirmBeforeRetiring(TransactionPlan plan,bool losing){
         int count=ResetCount(plan.BaseKey);
-        if(losing && !File.Exists(P(ResetDir(plan.BaseKey)+transaction+".txt")))count++;
-        if(count<2)return;
+        if(count>=0 && losing && !File.Exists(P(ResetDir(plan.BaseKey)+transaction+".txt")))count++;
+        if(count>=0 && count<2)return;
         AskRetry(count);
         approvedBuild=plan.BaseKey;
         approvedLosses=count;
@@ -139,8 +172,10 @@ internal sealed partial class Installer {
     string RecordLoss(TransactionPlan plan,string evidence){
         if(evidence=="" || (storeDir!=Store && storeDir!=V5511 && storeDir!=V5510 && storeDir!=V559 && storeDir!=V558) || HasPending || MetadataOnlyTest)return "";
         var rel=ResetDir(plan.BaseKey)+transaction+".txt";
-        if(!File.Exists(P(rel)))Atomic(rel,Encoding.UTF8.GetBytes(DateTime.UtcNow.ToString("o")+"\n"+evidence+"\n"+Components()),false);
-        return ResetCount(plan.BaseKey)>=2 ? "\r\n"+RetryAdvice : "\r\n同构建首次失效，可重新安装中文。";
+        if(!File.Exists(P(rel)) && !WriteHistory(rel,Encoding.UTF8.GetBytes(DateTime.UtcNow.ToString("o")+"\n"+evidence+"\n"+Components())))
+            return "\r\n未能记录本次中文失效，重装前请留意官方更新。";
+        int count=ResetCount(plan.BaseKey);
+        return "\r\n"+(count<1?UnknownLosses:count>=2?RetryAdvice:"同构建首次失效，可重新安装中文。");
     }
     void CheckLoss(bool changed){
         if(!Installed || ReadState()!="installed")return;
@@ -149,9 +184,10 @@ internal sealed partial class Installer {
         if(changed && LiveOwner(plan)!=BuildOwner.Original)return;
         string reason=LostFiles(plan);
         if(reason=="")return;
-        int n=ResetCount(plan.BaseKey)+(File.Exists(P(ResetDir(plan.BaseKey)+transaction+".txt"))?0:1);
+        int n=ResetCount(plan.BaseKey);
+        if(n>=0 && !File.Exists(P(ResetDir(plan.BaseKey)+transaction+".txt")))n++;
         RequireRestore("检测到同构建中文失效（"+reason.Split('\n')[0]+"）。请通过「修复中文」核对并重新合入。"+
-            (n>=2?RetryAdvice:"核对通过后可重新安装中文。"));
+            (n<0?UnknownLosses:n>=2?RetryAdvice:"核对通过后可重新安装中文。"));
     }
     // Fast active check of rollback inputs. Restore still verifies every volume digest.
     void CheckRecoveryInputs(TransactionPlan plan){
@@ -193,6 +229,8 @@ internal sealed partial class Installer {
             Inventory(next,ends);
         }
         delta.CheckVolumes(n=>P(StageDir+VolPath(n)));
+        // The exact new volumes are known. Check rollback before retiring a working install.
+        GuardRestoreIndexes(plan,true);
         foreach(var entry in ends){
             string rel=VolPath(entry.Key);
             bool added=plan.NewFiles.ContainsKey(rel);

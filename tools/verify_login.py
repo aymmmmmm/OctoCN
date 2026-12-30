@@ -43,10 +43,10 @@ check(books['570']==books['567']==release['code'] and books['store567']==previou
       and books['result']==['567 seed','570 edit','567 read','570 read'],'round trip')
 check(hashlib.sha256(blob[release['stub']:]).hexdigest()==previous['payload_sha256'] and
       release['rule_hash']==json.loads((FIXTURES/'localization570.json').read_bytes())['rule_hash'] and release['alias_sizes']==previous['alias_sizes'],'resource mismatch')
-check(release['contracts']=='PASS 46' and release['gui_runs']==0,'release verification')
+check(release['contracts']=='PASS 101' and release['gui_runs']==0,'release verification')
 for k,v in release['code'].items():check(sha(code[k])==v,k)
 changed=sorted(n for n in release['code'] if release['code'][n]!=previous['code'].get(n))
-check(set(changed)==set('Launch.cs Window.cs Language.cs Install.cs Schema.cs Difference.cs Ownership.cs PlayEntry.cs LoginWindow.cs LoginTarget.cs Profiles.cs LoginStore.cs AccountsView.cs Draw.cs Hub.cs Guide.cs Pages.cs Session.cs Input.cs TaskRunner.cs Desktop.cs QuickLogin.cs QuickTarget.cs'.split()),'unexpected change')
+check(set(changed)==set('Launch.cs Window.cs Language.cs Install.cs Schema.cs Difference.cs Ownership.cs PlayEntry.cs LoginWindow.cs LoginTarget.cs Profiles.cs LoginStore.cs AccountsView.cs Draw.cs Hub.cs Guide.cs Pages.cs Session.cs Input.cs TaskRunner.cs Desktop.cs QuickLogin.cs QuickTarget.cs CascBuilders.cs CascEngine.cs Diagnostics.cs DualLocale.cs Guard557.cs LocaleOptions.cs NativeTables.cs Updates.cs'.split()),'unexpected change')
 adapter=code['QuickTarget.cs'].read_text('utf8')
 check(adapter.count('SetForegroundWindow')==2 and
       'if(!activated && foreground==owner && request.Active)' in adapter and

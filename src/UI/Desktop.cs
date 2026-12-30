@@ -155,7 +155,7 @@ internal sealed partial class Window : Form {
         data.Seconds=data.Percent=0;work.Restart();SyncView();
         try{
             await Task.Run(()=>op.Run(Progress,ConfirmRetry));
-            data.Details=op.Result??"已完成。";data.Failure="";data.Popup="";
+            data.Details=op.Result??"已完成。";data.Failure=op.Failure;data.Popup="";
             if(kind=="play"){
                 data.Running=op.Started;data.GameState=op.Started?1:0;data.Zh=data.ConfigChinese();
                 data.Last=op.Started?(op.LaunchStage=="game-running"?"游戏已在运行":"游戏已启动，配置 "+data.ConfigLabel):"请查看启动详情";
@@ -176,7 +176,7 @@ internal sealed partial class Window : Form {
                 data.Popup="report";
             }
         }catch(Exception ex){
-            data.Failure=kind+" "+ex.GetType().Name+" "+Installer.ErrorCategory(ex.Message);
+            data.Failure=op.Failed(ex);
             data.Details=ex.Message;data.Popup="report";if(kind=="play")data.Last="启动未确认，请查看详情";
             data.InspectQuick();
         }finally{

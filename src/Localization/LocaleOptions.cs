@@ -5,14 +5,19 @@ using System.Text.RegularExpressions;
 using System.Linq;
 
 internal sealed partial class Installer {
+    // Only a demonstrated difference in the optional language branch permits a retry.
+    sealed class LocaleUnavailable : InvalidOperationException {
+        internal LocaleUnavailable(string reason):base(reason){}
+    }
     internal bool DualSelected {get{return NativeLab;}}
     internal bool FollowInstalled;
     // The UI has no language switch. Opening or checking a previous installation
     // follows its journal. New installations and upgrades prefer both branches.
     internal void ChooseAutomatically(EntryMode mode,bool applying){
+        Requested=mode;
         FollowInstalled=!applying;
-        if(applying)SelectDual(true);
-        if(applying)Requested=mode;
+        if(applying || mode==EntryMode.Fresh || mode==EntryMode.Addon || mode==EntryMode.Update ||
+           mode==EntryMode.Upgrade || mode==EntryMode.Lost)SelectDual(true);
     }
     internal void SelectDual(bool enabled){
         FollowInstalled=false;
@@ -69,8 +74,10 @@ internal sealed partial class Installer {
         if(!NativeLab || (Requested!=EntryMode.Fresh && Requested!=EntryMode.Addon) || EntryForWindow(true)!=Requested){SmartInstall();return false;}
         string prior=CascHash.Sha256File(P(Build));
         try{SmartInstall();return false;}
-        catch(Exception ex){
-            if(!OptionalFailure(ex) || HasSwitch || HasPending || Installed || NeedsRestore ||
+        catch(LocaleUnavailable ex){
+            firstAttempt=FailureInfo("install",ex);
+            Phase("兼容分支前置复核");
+            if(HasSwitch || HasPending || Installed || NeedsRestore ||
                EntryForWindow(true)!=Requested || CascHash.Sha256File(P(Build))!=prior)throw;
             using(var baseline=CascStoreReader.Header(Root)){
                 if(LanguageBranch.Read(baseline.Tags)!=Reference)throw;
@@ -79,7 +86,8 @@ internal sealed partial class Installer {
             var fallback=new Installer(Root,source,progress){TextOnly=TextOnly,AllowNoDonor=AllowNoDonor,
                 Donor=Donor,FontMode=FontMode,PluginLocale=PluginLocale,Requested=this.Requested,ConfirmRetry=ConfirmRetry,retryVolumes=outputs};
             progress(1,"原生候选未生效，已核对原版，继续兼容安装…");
-            fallback.Run("smart");
+            try{fallback.Run("smart");}
+            finally{phase=fallback.phase;resources=fallback.resources;}
             target=Reference;
             Unsupported=false;
             Result=riskNote+"原生候选未生效，已切换兼容汉化。"+ex.Message+"\r\n"+fallback.Result+recoveryNote;

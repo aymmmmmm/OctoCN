@@ -526,7 +526,7 @@ internal static partial class TvfsBuilder {
     public static byte[] EnglishBranch(CascStoreReader store,byte[] top,out byte[] originalKey){
         return Branch(store,top,LanguageBranch.English,out originalKey);
     }
-    public static byte[] Branch(CascStoreReader store, byte[] top, LanguageBranch branch,out byte[] originalKey) {
+    public static byte[] Branch(CascStoreReader store, byte[] top, LanguageBranch branch,out byte[] originalKey,bool allowAbsent=false) {
         byte[] prefix = null, key = null;
         WalkTvfsAny(top, (path,p,c,eo,el) => {
             if (path != branch.Path) return;
@@ -535,6 +535,7 @@ internal static partial class TvfsBuilder {
             key = CascHash.Slice(top,c+17+SpecWidth(top),16);
         });
         IdxLocation loc;
+        if (allowAbsent && key==null){originalKey=null;return null;}
         if (key == null || !store.TryGetLocation(prefix,out loc))
             throw new InvalidDataException(branch.Code+" 资源分支不可用。");
         originalKey = key;

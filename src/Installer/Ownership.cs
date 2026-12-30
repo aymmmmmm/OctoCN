@@ -86,8 +86,8 @@ internal sealed partial class Installer {
     }
 
     internal static string ErrorCategory(string message){
-        var words=new[]{"KMT","shmem","备份","构建","索引","分卷","空间","下载","占用","游戏运行","权限","插件","贴图","事务","归属","暂存","回读","损坏","还原","缺失","校验","更新","隔离"};
-        var hits=System.Text.RegularExpressions.Regex.Matches(message??"", @"(?i)\.build\.info|data\.\d{3}\b|[a-f0-9]{10}\.idx\b");
+        var words=new[]{"KMT","shmem","备份","构建","索引","分卷","空间","下载","占用","游戏运行","权限","插件","贴图","事务","归属","暂存","回读","损坏","还原","缺失","校验","更新","隔离","分段头","槽位","重复","偏移","锁定","简中","语言","登录","脚本","字体","数据表","ROOT","TVFS","zhCN","enUS","目录","不完整","冲突","范围","活动记录"};
+        var hits=System.Text.RegularExpressions.Regex.Matches(message??"", @"(?i)\.build\.info|data\.[0-9]{3,4}\b|[a-f0-9]{10}\.idx\b");
         return String.Join(" ",words.Where(x=>(message??"").Contains(x)).Concat(hits.Cast<System.Text.RegularExpressions.Match>().Select(x=>x.Value)).Distinct().Take(12));
     }
     internal void ExportDiagnostic(string destination,string failure){
@@ -97,21 +97,28 @@ internal sealed partial class Installer {
              new DriveInfo(path.Substring(0,3)).DriveType==DriveType.Fixed &&
              !path.StartsWith(Root+"\\",StringComparison.OrdinalIgnoreCase),"请另存为游戏目录以外的本地文本文件。");
         CheckTree(path);
-        var log=new StringBuilder("OctoCN 5.7.0 实验版 | "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"\r\n");
-        log.AppendLine("本地诊断，未读取聊天、账号或游戏日志。仅检查活动记录与补丁，不代替全盘校验。");
-        if(!String.IsNullOrEmpty(failure))log.AppendLine("最近操作 "+failure);
-        try{
-            log.AppendLine("状态 "+EntryForWindow(true)+" "+ErrorCategory(Finding));
+        FollowInstalled=true;
+        var log=new StringBuilder("OctoCN 5.7.0 "+Map.CodeHash.Substring(0,12)+" | 本地诊断 "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"\r\n");
+        log.AppendLine("不读取聊天、账号、游戏日志或存档。此报告仅供排查，不替代完整校验。");
+        log.AppendLine("【本次会话记录】");
+        log.AppendLine(String.IsNullOrEmpty(failure)?"未留存操作记录":failure);
+        log.AppendLine("【导出时重新检查】");
+        Section(log,"状态",()=>log.AppendLine("状态 "+EntryForWindow(true)+" "+ErrorCategory(Finding)));
+        SurveyClient(log);
+        Section(log,"事务",()=>{
             if(HasSwitch)log.AppendLine(SwitchToEnglish()?"升级中断，继续英文还原":"升级中断，待恢复中文");
-            log.AppendLine(HistorySummary());
+            string history=HistorySummary();
+            if(history!="")log.AppendLine(history);
             foreach(var dir in Recoverable){
                 foreach(string marker in new[]{"active.txt","pending.txt"})
                     if(File.Exists(P(dir+"/"+marker)))log.AppendLine(dir+"/"+marker);
             }
-            if(File.Exists(P(Build)))log.AppendLine(".build.info SHA256 "+CascHash.Sha256File(P(Build)));
+        });
+        Section(log,"补丁与备份",()=>{
             if(Installed && !HasPending && ReadState()=="installed"){
                 var plan=LoadPlan();
-                log.AppendLine("官方分卷记录 "+plan.Volumes.Count+"  同代索引 "+plan.SameIndex);
+                log.AppendLine("官方分卷记录 "+plan.Volumes.Count+"  同代索引 "+plan.SameIndex+
+                    "，主分支记录 "+plan.Checks.Count+"，兼容分支记录 "+plan.EnglishChecks.Count);
                 foreach(var kv in plan.OrigFiles){
                     string f=P(BackupDir+kv.Key);
                     if(!File.Exists(f) || CascHash.Sha256File(f)!=kv.Value)log.AppendLine("备份缺失或变化 "+ErrorCategory(kv.Key));
@@ -126,7 +133,11 @@ internal sealed partial class Installer {
                     log.AppendLine((ErrorCategory(kv.Key)==""?"配置":ErrorCategory(kv.Key))+" "+state);
                 }
             }
-        }catch(Exception ex){log.AppendLine("未完成 "+ex.GetType().Name+" "+ErrorCategory(ex.Message));}
+        });
+        log.AppendLine("【建议】");
+        if((failure??"").Contains("索引分段头引用"))
+            log.AppendLine("故障时索引引用不全。请对照同卷实体头和各代索引，不能据此判定分卷文件丢失。");
+        log.AppendLine("如正在下载或有占用，请等更新结束并退出游戏和启动器后复查。若索引或实体仍异常，请保留备份和报告，勿手动删除或拼接分卷。");
         using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
         using(var writer=new StreamWriter(stream,new UTF8Encoding(true)))writer.Write(log.ToString());
     }

@@ -123,6 +123,7 @@ internal sealed partial class Installer {
     }
     void ValidateBeforeSwitch(TransactionPlan plan,string info,string cache){
         CheckGenerations(plan);
+        GuardRestoreIndexes(plan,true);
         CacheGuard.CheckLocks(P("Data/data"));
         Need(CascHash.Sha256File(P(Build))==info,"构建指针已改变。");
         Need(File.Exists(P(Mem)) ? cache==CascHash.Sha256File(P(Mem)) : cache=="absent","索引缓存已改变。");
@@ -215,7 +216,10 @@ internal sealed partial class Installer {
         ValidateVolumes(ends);
         foreach(var file in Directory.GetFiles(P("Data/data"),"*.idx")){
             string rel="Data/data/"+Path.GetFileName(file);
-            if(!IsIndex(rel))continue;
+            if(!IsIndex(rel)){
+                Need(!preparing,"发现无法识别的索引文件，已保留原件并停止安装。");
+                continue;
+            }
             string stem=Path.GetFileNameWithoutExtension(file);
             int b=Convert.ToInt32(stem.Substring(0,2),16);
             Need(b<16 && Convert.ToUInt32(stem.Substring(2),16)<=store.ActiveIdxGenerations[b],
@@ -223,7 +227,9 @@ internal sealed partial class Installer {
         }
         return verified;
     }
-    void GuardRestoreIndexes(TransactionPlan plan){
+    // Only a new installation needs to qualify for publication. Keep the
+    // original recovery rules for existing transactions.
+    void GuardRestoreIndexes(TransactionPlan plan,bool preparing=false){
         var ends=new Dictionary<int,long>();
         var generations=new Dictionary<string,uint>(StringComparer.OrdinalIgnoreCase);
         foreach(string rel in plan.OrigFiles.Keys.Where(IsIndex)){
@@ -233,17 +239,21 @@ internal sealed partial class Installer {
         Need(generations.Count==16,"原始索引分桶记录不完整。");
         foreach(string file in Directory.GetFiles(P("Data/data"),"*.idx")){
             string rel="Data/data/"+Path.GetFileName(file);
-            if(plan.NewFiles.ContainsKey(rel)||plan.OrigFiles.ContainsKey(rel)||!IsIndex(rel))continue;
+            if(plan.NewFiles.ContainsKey(rel)||plan.OrigFiles.ContainsKey(rel))continue;
+            if(!IsIndex(rel)){
+                Need(!preparing,"发现无法识别的索引文件，已保留原件并停止安装。");
+                continue;
+            }
             string stem=Path.GetFileNameWithoutExtension(rel);
             uint gen;
             Need(generations.TryGetValue(stem.Substring(0,2),out gen) && Convert.ToUInt32(stem.Substring(2),16)<gen,
                 "发现额外的新版索引 "+stem+"，请先完成启动器更新及校验。");
             var bytes=File.ReadAllBytes(P(rel));
             Inventory(bytes,ends);
-            Need(!Kmt.HasUpdates(bytes,BitConverter.ToInt32(bytes,32)),"其它索引含有动态数据，无法排除引用，已停止还原。");
+            Need(!Kmt.HasUpdates(bytes,BitConverter.ToInt32(bytes,32)),"其它索引含有动态数据，无法排除引用，已停止"+(preparing?"安装":"还原")+"。");
         }
         foreach(string path in plan.NewFiles.Keys.Where(IsVolume))
-            Need(!ends.ContainsKey(int.Parse(Path.GetExtension(path).Substring(1))),"其它索引仍引用本次分卷，已停止还原。");
+            Need(!ends.ContainsKey(int.Parse(Path.GetExtension(path).Substring(1))),"其它索引仍引用本次分卷，已停止"+(preparing?"安装":"还原")+"。");
     }
     void PrepareUpgrade() {
         Need(ReadState()=="installed" && !HasPending,"请先恢复上次中断的安装。");

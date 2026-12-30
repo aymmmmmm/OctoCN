@@ -8,13 +8,18 @@ internal sealed class TaskRunner {
     internal EntryMode Mode;
     internal string Result,LaunchStage,Preference;
     internal bool WroteOptions,Started;
+    Installer app;
+    internal string Failed(Exception ex){
+        if(Kind=="export" || Kind=="play" || Kind=="entry")return Failure;
+        return app==null?Kind+" "+ex.GetType().Name+" "+Installer.ErrorCategory(ex.Message):app.DiagnosticSnapshot(Kind,ex);
+    }
     internal TaskRunner(Hub h,string kind){
         Root=h.Root;Source=h.Package;Kind=kind;Font=h.FontChoice;
         Maps=h.Maps;Addons=h.Addons;Donor=h.Donor;Changed=h.Changed;Failure=h.Failure;
         Mode=h.Mode;
     }
     internal void Run(Action<int,string> progress,Func<string,bool> ask){
-        var app=new Installer(Root,Source,progress);
+        app=new Installer(Root,Source,progress);
         if(Kind=="play"){
             app.Run("play");LaunchStage=app.Stage;Preference=app.Preference;
             Started=LaunchStage=="game-started" || LaunchStage=="game-running";
@@ -27,7 +32,7 @@ internal sealed class TaskRunner {
         }
         if(Kind=="restore"){
             app.ManageShortcut=true;
-            app.Run("restore");Result=app.Result;return;
+            app.Run("restore");Result=app.Result;Failure="";return;
         }
         app.FollowInstalled=true;
         bool install=Kind=="install";
@@ -64,6 +69,7 @@ internal sealed class TaskRunner {
         if(install)app.ConfirmRetry=message=>ask(message);
         app.Run(install?"smart":"inspect");
         Result=app.Result;
+        if(install || app.Observation!="" || Failure=="")Failure=app.DiagnosticSnapshot(Kind,null);
         WroteOptions=install && !app.Unsupported && app.EntryForWindow(true,true)==EntryMode.Active;
     }
 }

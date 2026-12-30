@@ -110,15 +110,20 @@ internal sealed partial class Installer {
         if(encode)mp.ChangedDb2AndAssets.Add(t.Fid,new CascRecord{OldCKey=en,CKey=t.DonorZhCKey,EKey=t.DonorZhEKey,
             Blob=t.DonorBlob,RawSize=t.DonorRawSize,SpecIndex=recipe});
     }
+    static void CheckNativeKey(Dictionary<int,byte[]> zh,int id,byte[] expected){
+        byte[] actual;
+        if(!zh.TryGetValue(id,out actual) || !CascHash.BytesEqual(actual,expected))
+            throw new LocaleUnavailable("zhCN 附表或组件基线变化 "+id);
+    }
     static void NativeExtras(CascStoreReader store,NativePayloadData data,DynamicMergePlan mp,
                              Dictionary<int,byte[]> zh,Dictionary<string,List<byte[]>> enc,bool encode){
         foreach(int id in ExtraTables.Concat(new[]{LoadLocaleFile})){
             var src=mp.LiveEnCKeyByFid[id];
             var expected=data.DonorAssets.Single(a=>a.Fids.Any(f=>f.Fid==id));
             var slot=expected.Fids.Single(f=>f.Fid==id);
-            Need(CascHash.BytesEqual(src,slot.EnCKey) && CascHash.BytesEqual(zh[id],expected.OrigZhCKey),
-                "语言附表或界面脚本的基线变化 "+id);
+            Need(CascHash.BytesEqual(src,slot.EnCKey),"原版附表或界面脚本的基线变化 "+id);
             byte[] b=ReferenceBytes(store,enc,src);
+            CheckNativeKey(zh,id,expected.OrigZhCKey);
             if(id==LoadLocaleFile){
                 string t=new UTF8Encoding(false,true).GetString(b);
                 Need(t.Contains("LOCALE_enUS = true;") && t.Contains("UI_LOCALE = \"enUS\";"),"原版语言脚本已变化。");
@@ -138,8 +143,8 @@ internal sealed partial class Installer {
         }
         var cmp=data.EmbeddedAssets.Single(x=>x.Fids.Contains(ComponentFile));
         var body=BlteCodec.Decode(cmp.Blte,cmp.EKey,cmp.ZhCKey);
-        Need(CascHash.BytesEqual(zh[ComponentFile],cmp.ZhCKey) && Encoding.ASCII.GetString(body).Contains("wow-zhcn"),
-            "中文组件描述与当前构建不一致。");
+        Need(Encoding.ASCII.GetString(body).Contains("wow-zhcn"),"内置中文组件描述不完整。");
+        CheckNativeKey(zh,ComponentFile,cmp.ZhCKey);
         if(encode)mp.ChangedDb2AndAssets.Add(ComponentFile,Rebuilt(zh[ComponentFile],body,zh[ComponentFile]));
         mp.Notes.Add("两张附表、界面语言标识及组件描述已匹配原版中文内容键。");
     }

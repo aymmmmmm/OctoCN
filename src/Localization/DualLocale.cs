@@ -4,19 +4,52 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 internal sealed partial class Installer {
+    static bool LoginPairReady(DynamicMergePlan zh,DynamicMergePlan en){
+        if(zh.Login)return en.Login;
+        return zh.FreshDual && !en.Login && zh.OriginalLoginKey!=null && en.OriginalLoginKey!=null &&
+            CascHash.BytesEqual(zh.OriginalLoginKey,en.OriginalLoginKey) &&
+            !zh.SharedUi.ContainsKey(LoginFile) && !en.SharedUi.ContainsKey(LoginFile);
+    }
     // Never reuse native WDC5 bodies for the English fallback. Generate both
     // from the same pinned snapshot with the same font / plugin preferences.
-    DynamicMergePlan EnglishPair(CascStoreReader store,NativePayloadData data){
+    DynamicMergePlan EnglishPair(CascStoreReader store,NativePayloadData data,DynamicMergePlan zh){
         var worker=new Installer(Root,source,progress){
             FontMode=FontMode,PluginLocale=PluginLocale,TextOnly=TextOnly,
             AllowNoDonor=AllowNoDonor,Donor=Donor,official=official,pairedReader=true
         };
         var pair=worker.BuildDynamicMergePlan(store,data,true);
-        Need(pair.ContainerSupported && pair.Login && pair.DynamicTooltip && !pair.HostIncomplete &&
+        if(!pair.ContainerSupported){
+            Phase("enUS 兼容分支 "+worker.phase);
+            throw new InvalidOperationException("兼容分支未生成。"+pair.IncompatReason,pair.Cause);
+        }
+        Need(LoginPairReady(zh,pair) && pair.DynamicTooltip && !pair.HostIncomplete &&
              (pair.CoveredFonts==4 || FontMode==3) && data.Db2Tables.All(t=>pair.ChangedDb2AndAssets.ContainsKey(t.Fid) || OpaqueRecords.ContainsKey(t.Fid)),
              "兼容分支缺少关键资源，保留已安装版本。");
         pair.OrigVfsRoot=pair.OrigRoot=pair.OrigEncoding=null;
         return pair;
+    }
+    static bool SingleOptionalArt(DynamicMergePlan zh,DynamicMergePlan en,FallbackSpec[] valid){
+        return zh.FreshDual && valid.Length==1 && !zh.ChangedDb2AndAssets.ContainsKey(valid[0].Fid) &&
+            !en.ChangedDb2AndAssets.ContainsKey(valid[0].Fid);
+    }
+    // An unbound, optional donor lookup is by prefix and size only. If it misses
+    // the full digest, exclude the candidate only after a stable read-back.
+    static bool StableArtMiss(CascStoreReader reader,DonorProbeSummary donor,NativePayloadData.DonorAssetItem asset,
+                              IdxLocation probe,byte[] observed){
+        IdxLocation now;
+        if(observed==null || observed.Length!=asset.BlteSize ||
+           CascHash.BytesEqual(CascHash.Sha256Bytes(observed,0,observed.Length),asset.BlteSha256) ||
+           donor.ProbeBuild!=reader.BuildKey || donor.ProbeGenerations==null ||
+           !reader.ActiveIdxGenerations.SequenceEqual(donor.ProbeGenerations) ||
+           !reader.TryGetLocation(CascHash.Slice(asset.PreferredEKey,0,9),out now) ||
+           now.Volume!=probe.Volume || now.Offset!=probe.Offset || now.Size!=probe.Size)return false;
+        string path=reader.ArchivePath(now.Volume);
+        CheckTree(path);
+        using(var pin=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            pin.Position=now.Offset+now.Size-observed.Length;
+            return CascHash.BytesEqual(observed,new BinaryReader(pin).ReadBytes(observed.Length)) &&
+                File.ReadAllText(Path.Combine(reader.RootDir,".build.info"))==reader.BuildInfoText;
+        }
     }
     // Admission for maps absent from the zhCN tree requires a validated
     // English binding plus an exact, type-checked translation for this ID.
@@ -59,7 +92,13 @@ internal sealed partial class Installer {
                 if(valid.Length==0)continue;
                 int size=a.ZhRawSize;
                 if(!included.Contains(i)){
-                    var blob=ExactTexture(i,a,()=>reader.ReadBlob(slot.Value,a.BlteSize));
+                    byte[] observed=null,blob;
+                    try{blob=ExactTexture(i,a,()=>observed=reader.ReadBlob(slot.Value,a.BlteSize));}
+                    catch(InvalidOperationException){
+                        if(!SingleOptionalArt(zh,en,valid) || !StableArtMiss(reader,donor,a,slot.Value,observed))throw;
+                        zh.Notes.Add("贴图候选内容未匹配，保留原图 "+valid[0].Fid);
+                        continue;
+                    }
                     // 5.4 leaves raw length unset on many donor-only maps. A zero
                     // descriptor is not a decoded length. Verify the full container
                     // and BLP before using its actual size in both TVFS records.

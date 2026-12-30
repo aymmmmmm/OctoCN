@@ -35,7 +35,12 @@ def check_layout(pin):
               'src/Localization/Quests570.lua','src/Localization/Roles570.lua','src/Localization/Items570.lua'},
               'Unexpected localization scope')
         check(hashlib.sha256(native_source().encode()).hexdigest()==review['native_source'],'Native review changed')
-        expected={**base['5.7.0'],**delta,**review['inputs']}
+        compat=json.loads((FIXTURES/'compat570.json').read_bytes())
+        allowed="""Core/CascBuilders Core/CascEngine Core/NativeTables Installer/Diagnostics
+                   Installer/Difference Installer/Guard557 Installer/Install Installer/Ownership
+                   Installer/Updates Localization/DualLocale Localization/LocaleOptions UI/Desktop UI/TaskRunner"""
+        check(set(compat)=={'src/'+x+'.cs' for x in allowed.split()},'Unexpected installer compatibility scope')
+        expected={**base['5.7.0'],**delta,**review['inputs'],**compat}
         diff=set(files).symmetric_difference(expected)
         diff.update(path for path,p in files.items() if sha(p)!=expected.get(path))
         check(not diff,'Drift from reviewed 5.7.0 inputs: '+str(sorted(diff)))

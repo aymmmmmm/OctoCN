@@ -1,0 +1,15 @@
+{
+  "src/Core/CascBuilders.cs": "5fe9132e0b400396a0b50d9bf67110f7536ec9bbc0d1a5ecc4429e9db0f8e415",
+  "src/Core/CascEngine.cs": "e3d4614d1a186e820f82757156bba207bee4a54afb27f60dfbfb855afd822ebb",
+  "src/Core/NativeTables.cs": "b19b67214d3c0adacf75755fa513cb26f5880d22000a4a70b5f499d0c73b15e1",
+  "src/Installer/Diagnostics.cs": "2ae5ac84e6d46afd43bf66a0a42161d398b531e572181b695b17931674ec6d01",
+  "src/Installer/Difference.cs": "87619af3005e04fde0609093bc8cf872d125e284b49cacd55d9bce80917c4aa8",
+  "src/Installer/Guard557.cs": "3196f361faaa41589c13079f9a785836c8f38476f8c015935e2164d1ae7a43a4",
+  "src/Installer/Install.cs": "bdc62479f0e9d88016ccf5d01dab6c31726721466285dd3d46bf3fd2ac4acb19",
+  "src/Installer/Ownership.cs": "2fc9f84147c7dee0859f1133070352fd0763f5346008d8e299dab3e86f6aee68",
+  "src/Installer/Updates.cs": "2c9918cf29078ed13a55ed820af88e345511a32050c5aadb8e063e84e30120f3",
+  "src/Localization/DualLocale.cs": "dbea5e3e9a42b48c15bb1e5a88f4aa9d56f978180fea3257dea348999c9ac0e5",
+  "src/Localization/LocaleOptions.cs": "f444a9a2d85372a32ab3193095e44de1167983bda76efe3ef1da5f0a6926a2ef",
+  "src/UI/Desktop.cs": "6820b9c320aeaf362336164c9db55c743d37dc2801c7fb21871fff4b73be2fe9",
+  "src/UI/TaskRunner.cs": "6b938bb28950ce8e1bd86d8c1ff86d52a4cc3305c6d0c466c965e5a4961b2eec"
+}

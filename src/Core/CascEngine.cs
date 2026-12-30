@@ -456,7 +456,15 @@ internal sealed class VolumeLayout {
         for(int n=0;n<=last;n++){
             int count=0;
             for(int i=0;i<16;i++)if(refs[n,i]!=null)count++;
-            if(count!=16)throw new InvalidDataException(Name(n)+" 分段头缺失，仅 "+count+"/16。");
+            if(count!=16){
+                var slots=new List<int>();
+                for(int i=0;i<16;i++)if(refs[n,i]==null)slots.Add(i);
+                var error=new InvalidDataException(Name(n)+" 分段头索引引用仅 "+count+"/16，缺少槽位 "+String.Join(",",slots)+"。"+
+                    (n==0?"":"尚未读取该卷实体头。"));
+                error.Data["volume"]=n;
+                error.Data["missingSlots"]=slots.ToArray();
+                throw error;
+            }
             var block=n==0?first:Start(file(n),n);
             for(int i=0;i<16;i++){
                 var key=layout.Key(n,i);

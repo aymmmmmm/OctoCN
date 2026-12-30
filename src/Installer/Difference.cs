@@ -15,7 +15,7 @@ internal sealed partial class Installer {
         string file=P(Store+"/backups/"+tag+"/"+Snapshot);
         return File.Exists(file)?file:null;
     }
-    void WriteDifferenceReport(CascStoreReader store,DynamicMergePlan mp,NativePayloadData data,int mapped,int quotaSkipped){
+    string WriteDifferenceReport(CascStoreReader store,DynamicMergePlan mp,NativePayloadData data,int mapped,int quotaSkipped){
         var report=new StringBuilder();
         report.AppendLine("OctoCN 5.7.0 实验版资源差异");
         report.AppendLine("原版 "+official.Code+"，翻译参考 "+Reference.Code+"，目标 "+target.Code);
@@ -28,7 +28,16 @@ internal sealed partial class Installer {
         report.AppendLine("合入文本字段 "+mp.AppliedDb2Fields+"，因热更保留 "+mp.SkippedHotfixedDb2Fields+" 个字段。");
         report.AppendLine("资源缓存复用 "+ReusedAssets+" 项。数量按合入文件计算，不等同游戏内译文命中率。");
         var all=EnglishKeys(mp.OrigRoot,null);
-        using(var writer=new BinaryWriter(new FileStream(P(BackupDir+Snapshot),FileMode.CreateNew,FileAccess.Write))){
+        string path=P(BackupDir+Snapshot);
+        FileStream snapshot=null;
+        try{snapshot=new FileStream(path,FileMode.CreateNew,FileAccess.Write);}
+        catch(Exception ex){
+            if(!HistoryAccessError(ex))throw;
+            CheckTree(path);
+            if(File.Exists(path) || Directory.Exists(path))throw;
+            riskNote+="未能创建英文对照快照，下次可能无法比较资源变化。\r\n";
+        }
+        if(snapshot!=null)using(var writer=new BinaryWriter(snapshot)){
             writer.Write(store.BuildKey);
             writer.Write(all.Count);
             foreach(var pair in all){writer.Write(pair.Key);writer.Write(pair.Value);}
@@ -51,7 +60,7 @@ internal sealed partial class Installer {
         int start=report.Length;
         try{
         string prior=PreviousSnapshot();
-        if(prior==null)report.AppendLine("首次建立英文文件清单，后续可比较新增和删除。");
+        if(prior==null)report.AppendLine(snapshot==null?"未保存本次英文文件清单。":"首次建立英文文件清单，后续可比较新增和删除。");
         else {
             int removed=0,changed=0;
             using(var reader=new BinaryReader(File.OpenRead(prior))){
@@ -98,8 +107,11 @@ internal sealed partial class Installer {
         }catch(Exception ex){
             if(!OptionalFailure(ex))throw;
             report.Length=start;
-            report.AppendLine("历史对照不可用，已跳过本次增删比较。当前清单已重新生成。");
+            report.AppendLine("历史对照不可用，已跳过本次增删比较。");
         }
-        Atomic(BackupDir+"changes.txt",new UTF8Encoding(false).GetBytes(report.ToString()),false);
+        const string name="changes.txt";
+        if(WriteHistory(BackupDir+name,new UTF8Encoding(false).GetBytes(report.ToString())))return P(BackupDir+name);
+        riskNote+="差异报告暂时无法写入，已跳过报告输出。\r\n";
+        return "";
     }
 }
