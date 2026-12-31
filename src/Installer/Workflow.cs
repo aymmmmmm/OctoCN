@@ -80,8 +80,10 @@ internal sealed partial class Installer {
                 VerifySnapshot(live,upgrade);
                 var extras=VolumeLayout.Extra(P("Data/data"),Layout(live).Last);
                 if(extras.Count!=0){
-                    foreach(var v in extras)Need(upgrade.Retired.ContainsKey(VolPath(v)),
-                        "新版资源旁存在归属不明的分卷，请先完成官方校验。");
+                    CheckBaseIndexes(live,null,true,true);
+                    SelectBaseline(live);
+                    var preview=BuildDynamicMergePlan(live,ReadNative(),false);
+                    Need(preview.ContainerSupported,"新版本暂不可合入，已保留旧记录。"+preview.IncompatReason);
                     retired=true;
                 }
             }

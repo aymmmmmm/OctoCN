@@ -43,6 +43,24 @@ internal static class R2Cases {
         SyntheticPhase.Assert(typeof(Hub).Assembly.GetName().Version.ToString()=="5.7.0.0","version");
         Console.WriteLine("OK unified state "+expected);
     }
+    static void NextPeriod(string label){
+        // Make() is the synthetic updater. It reuses the old overlay number
+        // for an official volume and leaves lower index generations on disk.
+        SyntheticPhase.Make(root,3);
+        var current=Directory.GetFiles(root+"/Data/data","*0000000c.idx");
+        SyntheticPhase.Assert(current.Length==16 && App().EntryForWindow(true)==EntryMode.Update,"expected update "+label);
+        var original=current.Concat(Directory.GetFiles(root+"/Data/data","data.*"))
+            .Concat(new[]{root+"/.build.info"}).ToDictionary(x=>x,CascHash.Sha256File);
+        App().Run("smart");
+        SyntheticPhase.Assert(App().EntryForWindow(true)==EntryMode.Active,"C install "+label);
+        App().Run("inspect");
+        App().Run("restore");
+        App().Run("restore");
+        SyntheticPhase.Assert(App().EntryForWindow(true)==EntryMode.Fresh &&
+            original.All(kv=>File.Exists(kv.Key) && CascHash.Sha256File(kv.Key)==kv.Value) &&
+            !File.Exists(root+"/Data/data/data.104"),"C restore "+label);
+        Console.WriteLine("OK "+label+" with volume reuse, restored latest pointer, 16 indexes and all official archives twice");
+    }
     static void Exercise(){
         SyntheticPhase.Make(root,1);
         string[] clean=Snapshot();
@@ -120,6 +138,10 @@ internal static class R2Cases {
         SyntheticPhase.Assert(official.SequenceEqual(File.ReadAllBytes(root+"/.build.info")) && buckets.All(x=>File.ReadAllBytes(x.Key).SequenceEqual(x.Value)) &&
             App().EntryForWindow(true)==EntryMode.Fresh,"new build overwritten");
         Console.WriteLine("OK stage 2 landed during interrupted switch; no downgrade");
+        App().Run("smart");NextPeriod("A-B-C");
+        root+="-skip";home=root+"/"+Installer.Store+"/";active=home+"active.txt";
+        SyntheticPhase.Assert(!Directory.Exists(root),"existing skip fixture");
+        SyntheticPhase.Make(root,1);App().Run("smart");NextPeriod("A-C");
     }
     [STAThread] public static void Main(string[] args){
         Console.OutputEncoding=new UTF8Encoding(false);

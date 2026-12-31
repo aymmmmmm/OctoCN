@@ -89,12 +89,32 @@ internal static class R3Cases {
         var psi=new System.Diagnostics.ProcessStartInfo(self,"\""+root+"\" draft"){UseShellExecute=false,CreateNoWindow=true};
         using(var child=System.Diagnostics.Process.Start(psi)){child.WaitForExit();SyntheticPhase.Assert(child.ExitCode==71,"missed exit");}
         SyntheticPhase.Assert(!File.Exists(journal) && File.Exists(pending) && Directory.GetFiles(swaps,"prepare.txt",SearchOption.AllDirectories).Length==1,"unexpected journal at exit");
+        // This candidate was never published. The prior live image still matches.
+        File.Move(home+"backups/"+Id(pending)+"/.build.info",home+"fixture-draft.missing");
         App().Run("smart");App().Run("inspect");
         SyntheticPhase.Assert(App().EntryForWindow(true)==EntryMode.Active && !File.Exists(pending) &&
             Directory.GetFiles(swaps,"prepare.txt",SearchOption.AllDirectories).Length==0 &&
             Directory.GetFiles(swaps,"*.idx",SearchOption.AllDirectories).Length==0,"partial draft leaked");
         Console.WriteLine("OK process exit before journal publication, old Chinese recovered");
-        Upgrade(null);App().Run("inspect");App().Run("restore");Check(en,EntryMode.Fresh);
+        old=Id(active);oldInfo=CascHash.Sha256File(root+"/.build.info");
+        Upgrade(null);App().Run("inspect");
+        next=Id(active);
+        var live=Snapshot();
+        File.WriteAllText(journal,LegacyReceipt(old,next,oldInfo,false),Encoding.ASCII);
+        string previous=home+"backups/"+old+"/.build.info",current=home+"backups/"+next+"/.build.info";
+        File.Move(previous,previous+".missing");
+        File.Move(current,current+".missing");
+        Rejected(()=>App().Run("smart"));
+        SyntheticPhase.Assert(File.Exists(journal) && live.SequenceEqual(Snapshot()),"missing current backup");
+        File.Move(current+".missing",current);
+        File.WriteAllText(active,next+"\ninstalling\n",Encoding.ASCII);
+        Rejected(()=>App().Run("smart"));
+        SyntheticPhase.Assert(File.Exists(journal) && File.ReadAllLines(active)[1]=="installing","partial release needs prior");
+        File.WriteAllText(active,next+"\ninstalled\n",Encoding.ASCII);
+        App().Run("smart");Check(live,EntryMode.Active);
+        SyntheticPhase.Assert(File.Exists(previous+".missing") && !File.Exists(previous),"previous evidence changed");
+        Console.WriteLine("OK independently verified installation closes without obsolete backup, missing current and partial refused");
+        App().Run("restore");Check(en,EntryMode.Fresh);
         Console.WriteLine("OK replace, verify and restore after recovery");
     }
     public static void Main(string[] args){

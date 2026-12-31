@@ -30,8 +30,14 @@ internal sealed partial class Installer {
             if(CascHash.Sha256Hex(derived)==patched && text==ComparableInfo(derived))return BuildOwner.Chinese;
         }
         if(path!=P(Build))return BuildOwner.Conflict;
-        string key=CascStoreReader.ActiveBuildKey(Root);
-        return key==plan.PatchKey || key==plan.BaseKey ? BuildOwner.Conflict : BuildOwner.Updated;
+        using(var now=CascStoreReader.Header(Root)){
+            if(!now.UniqueBuildRow || now.BuildKey==plan.PatchKey)return BuildOwner.Conflict;
+            // Same-key maintenance is a possible detach, never permission to put back A.
+            // InspectUpdatedBase must still prove the selected original indexes and branch.
+            if(now.BuildKey==plan.BaseKey && !plan.OrigFiles.Keys.Where(IsIndex).All(k=>
+                File.Exists(P(k)) && CascHash.Sha256File(P(k))==plan.OrigFiles[k]))return BuildOwner.Conflict;
+            return BuildOwner.Updated;
+        }
     }
     BuildOwner LiveOwner(TransactionPlan plan){
         var path=P(Build);

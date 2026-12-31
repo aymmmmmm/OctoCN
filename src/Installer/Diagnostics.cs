@@ -25,6 +25,7 @@ internal sealed partial class Installer {
     }
     internal string DiagnosticSnapshot(string kind,Exception error){
         string current=error==null?Observation:FailureInfo(kind,error);
+        if(error!=null && inspecting && Observation!="")current+="\r\n"+Observation;
         if(error==null && current=="" && resources!="")
             current=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" "+kind+" 完成";
         if(firstAttempt!="" && firstAttempt!=current)current="原生尝试 "+firstAttempt+"\r\n"+(error==null?"兼容安装完成":current);
@@ -35,6 +36,9 @@ internal sealed partial class Installer {
             "，保留封装 "+mp.Opaque.Count+"，附表 "+mp.Extra.Count+"，脚本 "+(mp.ExactBaselineUiScripts+mp.HotfixPatchedUiScripts)+
             "，跳过脚本 "+mp.SkippedUiScripts+"，提示规则 "+mp.DynamicTooltip+"，登录标签 "+mp.Login+
             "，字体抽样 "+mp.CoveredFonts+"/4，插件兼容 "+mp.PluginChinese;
+#if DUAL_LOCALE || (TEST && OFFLINE_LAB)
+        if(mp.RetiredTables.Count>0)resources+="，本期无引用表 ID "+String.Join(",",mp.RetiredTables.OrderBy(i=>i));
+#endif
     }
     static void Section(StringBuilder log,string name,Action read){
         try{read();}
@@ -55,6 +59,19 @@ internal sealed partial class Installer {
         Section(log,"占用",()=>{Idle();CacheGuard.CheckLocks(P("Data/data"));log.AppendLine("未检测到客户端或 shmem 占用");});
         Section(log,"下载",()=>log.AppendLine(DownloadPending()?downloadReason:"未发现进行中的下载"));
         Section(log,"索引与分卷",()=>SurveyStorage(log));
+    }
+    // Keep full per-volume evidence even if the short summary is bounded.
+    static string GapSummary(Dictionary<int,int> missing){
+        var runs=new List<string>();
+        var volumes=missing.Keys.OrderBy(n=>n).ToArray();
+        for(int p=0;p<volumes.Length;p++){
+            int first=volumes[p],mask=missing[first];
+            while(p+1<volumes.Length && volumes[p+1]==volumes[p]+1 && missing[volumes[p+1]]==mask)p++;
+            var slots=Enumerable.Range(0,16).Where(i=>(mask&(1<<i))!=0).ToArray();
+            runs.Add("data."+first.ToString("D3")+(first==volumes[p]?"":"–"+volumes[p].ToString("D3"))+
+                " 索引 "+(16-slots.Length)+"/16，缺槽 "+String.Join(",",slots));
+        }
+        return String.Join("。",runs.Take(4))+(runs.Count>4?"，另有 "+(runs.Count-4)+" 组":"");
     }
     // Duplicate/wrong-slot records never count toward the number of distinct slots.
     sealed class IndexEvidence {
@@ -118,24 +135,31 @@ internal sealed partial class Installer {
         int summaryAt=log.Length;
         var chosen=new IndexEvidence();
         var highest=new IndexEvidence();
+        var available=new Dictionary<int,int>();
+        var different=new List<string>();
         for(int b=0;b<16;b++){
             string id=b.ToString("x2");
             var candidates=files.Where(f=>f.StartsWith(id,StringComparison.OrdinalIgnoreCase)).OrderBy(f=>f,StringComparer.OrdinalIgnoreCase).ToArray();
             if(candidates.Length==0){log.AppendLine("桶 "+id+" 无索引");continue;}
             string wanted=mem==null?"-":mem[b].ToString("x8");
             string last=candidates.Last(),pick=candidates.FirstOrDefault(f=>String.Equals(f.Substring(2,8),wanted,StringComparison.OrdinalIgnoreCase))??last;
+            if(pick!=last)different.Add(id);
             log.AppendLine("桶 "+id+" shmem "+wanted+" 选用 "+pick+" 最高 "+last);
             foreach(string item in candidates)Section(log,item,()=>{
                 string path=P("Data/data/"+item);
                 if(new FileInfo(path).Length>64L*1024*1024){log.AppendLine(item+" 超过诊断读取上限，未查");return;}
                 byte[] bytes=File.ReadAllBytes(path);
-                IndexV7.Validate(bytes,b,item);
+                IndexV7.Validate(bytes,b,item,false);
                 if(item==pick)chosen.Add(bytes,b,layout);
                 if(item==last)highest.Add(bytes,b,layout);
                 int body=BitConverter.ToInt32(bytes,32);
                 var ends=new Dictionary<int,long>();Inventory(bytes,ends);
-                log.AppendLine(item+" 最高引用卷 "+ends.Keys.Max()+"，KMT 余槽 "+Kmt.Slots(bytes.Length,body)+
-                    (Kmt.HasUpdates(bytes,body)?"，更新区非零":"，更新区全零"));
+                int slots=Kmt.Slots(bytes.Length,body);
+                bool dynamic=Kmt.HasUpdates(bytes,body);
+                if(item==pick)available.Add(b,slots);
+                log.AppendLine(item+" 最高引用卷 "+ends.Keys.Max()+"，KMT 余槽 "+slots+
+                    (dynamic?"，更新区非零，引用范围待核实":"，更新区全零")+
+                    (Kmt.Tail(bytes.Length,body)<Kmt.Reserve?"，结构可读，写入预留不足":slots==0?"，无新增标记空间":""));
             });
         }
         log.AppendLine("可解析桶 选用 "+chosen.Buckets+"/16，最高代 "+highest.Buckets+"/16。桶不齐时统计仅为下限。");
@@ -151,6 +175,12 @@ internal sealed partial class Installer {
         if(odd!=0)log.AppendLine("非标准分卷文件数 "+odd);
         log.AppendLine("分段统计按槽位计数，键异常单列。实体头按首卷推导，仅核对前 480 字节。");
         var findings=new StringBuilder();
+        if(different.Count>0)findings.AppendLine("选用与最高代不同的桶 "+String.Join(",",different)+"。未切换索引。");
+        if(available.Count==16)
+            findings.AppendLine("按静态索引计算，余槽最少的两桶 "+String.Join("、",available.OrderBy(x=>x.Value)
+                .ThenBy(x=>x.Key).Take(2).Select(x=>x.Key.ToString("x2")+" 余 "+x.Value))+
+                "。每新增一卷各桶占一槽，导出未计算实际需求。");
+        var gaps=new Dictionary<int,int>();
         foreach(int n in volumes){
             string name="data."+n.ToString("D3");
             log.Append(name+" 选用 "+chosen.Summary(n)+"，最高代 "+highest.Summary(n)+"，普通记录 "+chosen.Rows[n]+"，");
@@ -173,6 +203,8 @@ internal sealed partial class Installer {
                     (size<chosen.End[n]?"，短于选用索引引用范围":"");
                 log.AppendLine("实体 "+size+" 字节，"+physical);
             });
+            if(complete && chosen.Invalid[n]==0 && chosen.Buckets==16 && chosen.Rows[n]>0 &&
+               chosen.Slots[n]!=0 && chosen.Slots[n]!=65535)gaps.Add(n,65535^chosen.Slots[n]);
             if(complete && chosen.Slots[n]==65535 && chosen.Invalid[n]==0)continue;
             if(++issues>5)continue;
             string where=n>chosen.Last?"选用索引未引用":"选用索引 "+chosen.Summary(n);
@@ -180,8 +212,9 @@ internal sealed partial class Installer {
             if(chosen.Buckets==16 && chosen.Slots[n]!=65535 && highest.Slots[n]==65535 && highest.Invalid[n]==0)
                 findings.AppendLine("最高代槽位齐全，选用代不齐。请核对 shmem 与索引代号，勿自行换代。");
         }
+        if(gaps.Count>0)findings.Insert(0,GapSummary(gaps)+"。对应实体头匹配，普通记录范围未越界，正文及写入兼容性未验证。\r\n");
         if(issues>5)findings.AppendLine("另有 "+(issues-5)+" 个分卷需核对，见下方明细。");
         if(chosen.Buckets!=16)findings.Insert(0,"选用索引未全部读通，不能据此断定缺槽。\r\n");
-        if(findings.Length!=0)log.Insert(summaryAt,"【导出时需要核对】\r\n"+findings+"【索引与分卷明细】\r\n");
+        if(findings.Length!=0)log.Insert(summaryAt,"【导出时索引摘要】\r\n"+findings+"【索引与分卷明细】\r\n");
     }
 }

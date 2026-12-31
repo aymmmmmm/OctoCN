@@ -18,7 +18,7 @@ internal sealed partial class Hub {
     internal int GameState,Page,Topic,ReturnPage,PageNum,Offset,ClientIndex,Percent,Seconds,Drag=-1;
     internal EntryMode Mode=EntryMode.Choose;
     internal int FontChoice;
-    internal bool Maps,Addons;
+    internal bool Maps,Addons,Residual;
     internal string Donor="";
     internal bool Changed {get{return FontChoice!=Client.Font || Maps!=Client.Maps || Addons!=Client.Plugins || (Maps && Donor!=Client.Art);}}
     internal int ChoiceIndex {get{return Popup=="font"?FontChoice:String.IsNullOrEmpty(Donor)?0:1;}}
@@ -97,7 +97,7 @@ internal sealed partial class Hub {
         if(Book!=null)Book.EndSession();
         Query=Filter=Popup=Notice=Failure=Details="";Last="尚未启动";Running=false;GameState=0;
         Book=null;Selected=Edited=null;Remember=false;Mode=EntryMode.Choose;
-        PageNum=Offset=0;UpdatingEntry=Continuing=false;
+        PageNum=Offset=0;UpdatingEntry=Continuing=Residual=false;
         Client=c??new ClientProfile{Root="",Title="选择客户端"};
         FontChoice=Client.Font;Maps=Client.Maps;Addons=Client.Plugins;Donor=Client.Art??"";
         Store.Last=Root;Ready=false;ConfigLabel="未确认";

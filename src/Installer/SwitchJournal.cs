@@ -102,6 +102,22 @@ internal sealed partial class Installer {
         r.Prior=BoundPlan(r.Id,r.PlanHash);
         Need(next.BaseKey==r.Prior.BaseKey && next.OrigFiles.All(x=>r.Prior.OrigFiles[x.Key]==x.Value),
             "升级前后原版记录不一致，已停止。");
+        if(!english && !r.English && !HasPending && Installed && ReadState()=="installed" &&
+           transaction==r.Next && LiveOwner(next)==BuildOwner.Chinese){
+            // No replay: prove the active install and its own restore path independently.
+            using(var pins=new PinnedFiles()){
+                pins.Read(P(State));pins.Read(P(PlanRel));
+                Need(ReadState()=="installed" && transaction==r.Next && CascHash.Sha256File(P(PlanRel))==r.NextHash,
+                    "新版记录已改变，保留升级现场。");
+                VerifyLive();
+                PreflightEnglish(next,pins);
+                GuardRestoreIndexes(next);
+                Result="已核对新版中文及其原版备份，旧备份保留原位。";
+                FinishSwitch(r);
+                return;
+            }
+        }
+        transaction=r.Id;
         VerifyBackupFiles(r.Prior);
         replacement=r;
         if(english && !r.English){

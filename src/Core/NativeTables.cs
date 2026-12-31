@@ -110,6 +110,70 @@ internal sealed partial class Installer {
         if(encode)mp.ChangedDb2AndAssets.Add(t.Fid,new CascRecord{OldCKey=en,CKey=t.DonorZhCKey,EKey=t.DonorZhEKey,
             Blob=t.DonorBlob,RawSize=t.DonorRawSize,SpecIndex=recipe});
     }
+    // Missing Encoding/idx entries do not establish removal. Check every
+    // ROOT group (including non-language groups) and both language trees.
+    static void CheckRetiredTables(Db2TableSpec[] absent,byte[] root,byte[] zh,byte[] en){
+        var ids=new HashSet<int>(absent.Select(t=>t.Fid));
+        var oldKeys=absent.SelectMany(t=>new[]{t.Base70938EnCKey,t.TargetB2ZhCKey,t.DonorZhCKey})
+            .Where(k=>k!=null && k.Length==16).ToLookup(k=>k[0]);
+        RootBuilder.Groups(root,(p,n,width)=>{
+            int id=-1;
+            for(int j=0;j<n;j++){
+                int delta=BitConverter.ToInt32(root,p+17+4*j);
+                Need(delta>=0,"核对撤表时发现 ROOT 编号异常。");
+                id=checked(id+1+delta);
+                if(ids.Contains(id))throw new InvalidDataException("缺失的英文表在其它分组仍有引用 "+id);
+                int off=p+17+4*n+16*j;
+                if(!oldKeys.Contains(root[off]))continue;
+                foreach(var key in oldKeys[root[off]])if(CascHash.CompareBytes(root,off,key,0,16)==0)
+                    throw new InvalidDataException("旧表内容仍有其它编号引用 "+id);
+            }
+        });
+        foreach(var tree in new[]{zh,en}){
+            int paths=0,width=TvfsBuilder.SpecWidth(tree);
+            TvfsBuilder.WalkTvfsAny(tree,(name,p,c,a,b)=>{
+                paths++;
+                int off=c+17+width;
+                if(oldKeys.Contains(tree[off]))foreach(var key in oldKeys[tree[off]])
+                    if(CascHash.CompareBytes(tree,off,key,0,16)==0)throw new InvalidDataException("语言目录仍引用旧表内容。");
+                int id;
+                if(name.Length==40 && Int32.TryParse(name.Substring(0,8),System.Globalization.NumberStyles.HexNumber,
+                   System.Globalization.CultureInfo.InvariantCulture,out id) && ids.Contains(id))
+                    throw new InvalidDataException("原版语言目录仍有表路径 "+id);
+            });
+            Need(paths>0,"语言目录为空，无法确认撤表。");
+        }
+    }
+    // Keep both native routes byte-for-byte. Existing RESOURCE rows let
+    // staged and live verification re-read them without creating any edit.
+    static void PreserveTables(CascStoreReader store,DynamicMergePlan mp,Dictionary<int,byte[]> keys,LanguageBranch branch){
+        var names=keys.ToDictionary(x=>RootBuilder.VName(x.Key,x.Value),x=>x.Key);
+        var encoding=CascStoreReader.ParseEncodingCKeys(mp.OrigEncoding,new HashSet<string>(keys.Values.Select(k=>CascHash.Hex(k))));
+        var routes=new Dictionary<int,NativeAlias>();
+        Need(TvfsBuilder.SpecWidth(mp.OrigLanguage)==2,"新增表的语言目录宽度不受支持。");
+        TvfsBuilder.WalkTvfsAny(mp.OrigLanguage,(name,p,c,a,b)=>{
+            int id;
+            if(!names.TryGetValue(name,out id))return;
+            var ck=keys[id];
+            List<byte[]> choices=null;
+            Need(!routes.ContainsKey(id) && encoding.TryGetValue(CascHash.Hex(ck),out choices),
+                 "新增原表路径重复或缺少编码 "+id);
+            var matching=choices.Where(k=>CascHash.CompareBytes(k,0,mp.OrigLanguage,c,9)==0).ToArray();
+            Need(matching.Length==1,"新增表无法确认唯一编码 "+id);
+            routes.Add(id,new NativeAlias{Id=id,Key=ck,EKey=matching[0],
+                Spec=TvfsBuilder.SpecAt(mp.OrigLanguage,c,2),Stored=checked((int)CascHash.ReadBE32(mp.OrigLanguage,c+9)),
+                Raw=checked((int)CascHash.ReadBE32(mp.OrigLanguage,c+15))});
+        });
+        Need(routes.Count==keys.Count,"缺少新增原表的 "+branch.Code+" 路径。");
+        RecipesFor(mp.OrigEncoding,routes.Values);
+        var checks=new List<string>();
+        foreach(var r in routes.Values.OrderBy(v=>v.Id))
+            checks.Add(String.Join("|","RESOURCE","table",r.Id,CascHash.Hex(r.Key),CascHash.Hex(r.EKey),
+                                               r.Raw,r.Stored,CascHash.Hex(r.Key)));
+        VerifyBindings(store,mp.OrigRoot,mp.OrigLanguage,checks,branch);
+        mp.PreservedTables.Clear();
+        mp.PreservedTables.AddRange(checks);
+    }
     static void CheckNativeKey(Dictionary<int,byte[]> zh,int id,byte[] expected){
         byte[] actual;
         if(!zh.TryGetValue(id,out actual) || !CascHash.BytesEqual(actual,expected))

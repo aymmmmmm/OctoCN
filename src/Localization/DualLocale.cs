@@ -23,8 +23,20 @@ internal sealed partial class Installer {
             throw new InvalidOperationException("兼容分支未生成。"+pair.IncompatReason,pair.Cause);
         }
         Need(LoginPairReady(zh,pair) && pair.DynamicTooltip && !pair.HostIncomplete &&
-             (pair.CoveredFonts==4 || FontMode==3) && data.Db2Tables.All(t=>pair.ChangedDb2AndAssets.ContainsKey(t.Fid) || OpaqueRecords.ContainsKey(t.Fid)),
+             (pair.CoveredFonts==4 || FontMode==3) && data.Db2Tables.All(t=>pair.ChangedDb2AndAssets.ContainsKey(t.Fid) || OpaqueRecords.ContainsKey(t.Fid) || zh.RetiredTables.Contains(t.Fid) && !pair.LiveEnCKeyByFid.ContainsKey(t.Fid)),
              "兼容分支缺少关键资源，保留已安装版本。");
+        if(zh.PrivateTables.Count>0){
+            var english=new Dictionary<int,byte[]>();
+            foreach(int id in zh.PrivateTables.Keys){
+                byte[] key;
+                Need(zh.LiveEnCKeyByFid.TryGetValue(id,out key) && !pair.ChangedDb2AndAssets.ContainsKey(id) &&
+                     !zh.ChangedDb2AndAssets.ContainsKey(id),"新增表缺少完整原版双分支 "+id);
+                english.Add(id,key);
+            }
+            PreserveTables(store,zh,zh.PrivateTables,LanguageBranch.Chinese);
+            PreserveTables(store,pair,english,LanguageBranch.English);
+            zh.Notes.Add("双分支原生表已独立验证并原样保留 "+String.Join(",",english.Keys));
+        }
         pair.OrigVfsRoot=pair.OrigRoot=pair.OrigEncoding=null;
         return pair;
     }
@@ -68,7 +80,7 @@ internal sealed partial class Installer {
                    !CascHash.BytesEqual(stock.CKey,rec.CKey))return;
                 rec.SpecIndex=stock.SpecIndex;
             }
-            if(!quota.Allow(rec.EKey))return;
+            if(!quota.Allow(rec.EKey,id))return;
             rec.OldCKey=old;
             en.ChangedDb2AndAssets.Add(id,rec);
             if(stock==null){

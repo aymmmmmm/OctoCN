@@ -672,6 +672,12 @@ internal sealed partial class Installer {
         public int HotfixMergedDb2Tables;
         public int UnchangedDonorDb2Tables;
         public int PassthroughEnglishDb2Tables;
+        public int TableCount;
+        public readonly HashSet<int> RetiredTables=new HashSet<int>();
+#if DUAL_LOCALE || (TEST && OFFLINE_LAB)
+        public readonly Dictionary<int,byte[]> PrivateTables=new Dictionary<int,byte[]>();
+        public readonly List<string> PreservedTables=new List<string>();
+#endif
         public int AppliedDb2Fields;
         public int SkippedHotfixedDb2Fields;
 
@@ -801,15 +807,10 @@ internal sealed partial class Installer {
     static readonly int[] FontIds = {615958,615960,615961,615962,615964,615970,615974};
     DynamicMergePlan BuildDynamicMergePlan(CascStoreReader baseStore, NativePayloadData native, bool encodeOutputs) {
         Phase("语言清单");
-        var mp = new DynamicMergePlan();
+        var mp = new DynamicMergePlan{TableCount=native.Db2Tables.Count};
         try {
             Need(Baseline(baseStore)==official,"预检后原版语言发生变化。");
-            foreach (string req in new[] { "root", "vfs-root", "encoding" }) {
-                if (!baseStore.BuildConfig.ContainsKey(req)) {
-                    mp.IncompatReason = "构建配置缺少核心清单字段 " + req;
-                    return mp;
-                }
-            }
+            baseStore.CheckWriteTarget();
 
             byte[] origRoot = baseStore.ReadManifest("root");
             if (origRoot.Length < 24 || origRoot[0] != 'T' || origRoot[1] != 'S' || origRoot[2] != 'F' || origRoot[3] != 'M' ||
@@ -825,6 +826,7 @@ internal sealed partial class Installer {
                 mp.IncompatReason = "TVFS 虚拟文件系统版本变化";
                 return mp;
             }
+            baseStore.CheckLanguageLinks(origVfsRoot,target,mp.LanguageKey);
             byte[] origEnc = baseStore.ReadManifest("encoding");
 
             if (encodeOutputs) {
@@ -848,7 +850,10 @@ internal sealed partial class Installer {
             if(NativeLab){
                 targets.UnionWith(ExtraTables);
                 targets.Add(LoadLocaleFile);targets.Add(ComponentFile);
-                zh=BranchKeys(origRoot,targets,target);
+                var privateIds=new HashSet<int>();
+                zh=BranchKeys(origRoot,targets,target,privateIds);
+                foreach(int id in privateIds)mp.PrivateTables.Add(id,zh[id]);
+                targets.UnionWith(privateIds);
                 recipes=OriginalSpecs(native,originalLanguage,zh);
             }
 #endif
@@ -857,6 +862,21 @@ internal sealed partial class Installer {
             foreach(var row in BranchKeys(origRoot,targets,Reference))
                 mp.LiveEnCKeyByFid.Add(row.Key,row.Value);
 
+#if DUAL_LOCALE || (TEST && OFFLINE_LAB)
+            if(NativeLab){
+                foreach(int id in mp.PrivateTables.Keys.ToArray())
+                    if(OriginalMatches(mp.LiveEnCKeyByFid,id,mp.PrivateTables[id]))mp.PrivateTables.Remove(id);
+                var absent=native.Db2Tables.Where(t=>!mp.LiveEnCKeyByFid.ContainsKey(t.Fid)).ToArray();
+                if(absent.Length>0){
+                    Need(baseStore.BuildKey!=Build70938 && (replacement==null || !replacement.Healthy) &&
+                        mp.PrivateTables.Count==0 && absent.Length<native.Db2Tables.Count,
+                        "表清单存在未确认的缺项或改号，保留现有版本。");
+                    byte[] ignored;
+                    CheckRetiredTables(absent,origRoot,originalLanguage,TvfsBuilder.EnglishBranch(baseStore,origVfsRoot,out ignored));
+                    mp.RetiredTables.UnionWith(absent.Select(t=>t.Fid));
+                }
+            }
+#endif
             // Collect all CKeys we need to look up in Encoding
             var wantedCKeys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var t in native.Db2Tables) {
@@ -900,9 +920,9 @@ internal sealed partial class Installer {
                     byte[] liveEnCk;
 
                     if (!mp.LiveEnCKeyByFid.TryGetValue(t.Fid, out liveEnCk)) {
-                        // Table removed in a future client patch -> skip cleanly!
-                        mp.PassthroughEnglishDb2Tables++;
-                        mp.Notes.Add(t.TableName + "(" + t.Fid + "): 客户端已移除该表，自动跳过");
+                        if(!mp.RetiredTables.Contains(t.Fid))mp.PassthroughEnglishDb2Tables++;
+                        mp.Notes.Add(t.TableName+"("+t.Fid+") "+(mp.RetiredTables.Contains(t.Fid)?
+                            "两支均无原表与路径，已从本期目标排除":"未找到英文表引用，未合入"));
                         continue;
                     }
 
@@ -1104,7 +1124,7 @@ internal sealed partial class Installer {
                 return mp;
             }
             if(NativeLab){
-                Need(mp.ExactBaselineDb2Tables+mp.HotfixMergedDb2Tables+mp.UnchangedDonorDb2Tables+mp.Opaque.Count==native.Db2Tables.Count &&
+                Need(mp.ExactBaselineDb2Tables+mp.HotfixMergedDb2Tables+mp.UnchangedDonorDb2Tables+mp.Opaque.Count+mp.RetiredTables.Count==native.Db2Tables.Count &&
                     mp.PassthroughEnglishDb2Tables==0 && mp.Extra.Count==2,"中文表清单不完整，保留现有版本。");
                 Need(mp.DynamicTooltip &&
                     !mp.HostIncomplete && (mp.Login || mp.OriginalLoginKey!=null) && (mp.CoveredFonts==4 || FontMode==3),"简中脚本、登录或字体不完整，保留现有版本。");
@@ -1123,26 +1143,28 @@ internal sealed partial class Installer {
     }
 
     static byte[] BuildUpdatedBuildConfig(CascStoreReader baseStore, Dictionary<string, CascRecord> manifests, out string newBuildKey) {
-        string text = Encoding.ASCII.GetString(baseStore.BuildConfigBytes);
-        foreach (var kv in manifests) {
-            string name = kv.Key;
-            var rec = kv.Value;
-            string oldVal;
-            if (baseStore.BuildConfig.TryGetValue(name, out oldVal)) {
-                string oldLine = name + " = " + oldVal + "\n";
-                string newLine = name + " = " + CascHash.Hex(rec.CKey) + " " + CascHash.Hex(rec.EKey) + "\n";
-                Need(text.IndexOf(oldLine, StringComparison.Ordinal) >= 0, "构建配置未找到字段 " + name);
-                text = text.Replace(oldLine, newLine);
-            }
-            string szName = name + "-size";
-            if (baseStore.BuildConfig.TryGetValue(szName, out oldVal)) {
-                string oldLine = szName + " = " + oldVal + "\n";
-                string newLine = szName + " = " + rec.RawSize + " " + rec.BlobSize + "\n";
-                Need(text.IndexOf(oldLine, StringComparison.Ordinal) >= 0, "构建配置未找到字段 " + szName);
-                text = text.Replace(oldLine, newLine);
-            }
-        }
-        byte[] outBytes = Encoding.ASCII.GetBytes(text);
+        baseStore.CheckWriteTarget();
+        var pending=new HashSet<string>(manifests.Keys);
+        string text=CascStoreReader.ConfigCodec.GetString(baseStore.BuildConfigBytes);
+        text=CascStoreReader.ConfigLine.Replace(text,line=>{
+            string name=line.Groups["name"].Value.ToLowerInvariant();
+            bool size=name.EndsWith("-size",StringComparison.Ordinal);
+            string key=size?name.Substring(0,name.Length-5):name;
+            CascRecord rec;
+            if(!manifests.TryGetValue(key,out rec))return line.Value;
+            var field=line.Groups["value"];
+            string format=size?@"[0-9]+":@"[0-9a-fA-F]{32}";
+            var pair=Regex.Match(field.Value,@"^([ \t]*)("+format+@")([ \t]+)("+format+@")([ \t]*)$");
+            Need(pair.Success,"构建配置字段格式异常 "+name);
+            if(!size)Need(pending.Remove(key) && String.Equals(pair.Groups[2].Value,CascHash.Hex(rec.OldCKey),
+                StringComparison.OrdinalIgnoreCase),"构建配置引用不一致 "+name);
+            string first=size?rec.RawSize.ToString():CascHash.Hex(rec.CKey);
+            string second=size?rec.BlobSize.ToString():CascHash.Hex(rec.EKey);
+            return line.Value.Substring(0,field.Index-line.Index)+pair.Groups[1].Value+first+
+                pair.Groups[3].Value+second+pair.Groups[5].Value;
+        });
+        Need(pending.Count==0,"构建配置缺少目标字段。");
+        byte[] outBytes=CascStoreReader.ConfigCodec.GetBytes(text);
         newBuildKey = CascHash.Hex(CascHash.Md5(outBytes));
         return outBytes;
     }
@@ -1151,7 +1173,8 @@ internal sealed partial class Installer {
         // Only replace equal-width ASCII fields on the active row. Keep the BOM,
         // other products, speech, newlines and the entire rest of the row.
         var bytes=File.ReadAllBytes(Path.Combine(baseStore.RootDir,Build));
-        int col=Array.FindIndex(baseStore.BuildInfoText.Split('\n')[0].Split('|'),x=>x.Split('!')[0]=="Build Key");
+        var columns=baseStore.BuildInfoText.Split('\n')[0].TrimEnd('\r').Split('|');
+        int col=Array.FindIndex(columns,x=>x.Split('!')[0]=="Build Key");
         int pos=0;
         for(int i=0;i<baseStore.ActiveLineIndex;i++){
             pos=Array.IndexOf(bytes,(byte)10,pos)+1;
@@ -1166,7 +1189,7 @@ internal sealed partial class Installer {
             String.Equals(Encoding.ASCII.GetString(bytes,pos,32),baseStore.BuildKey,StringComparison.OrdinalIgnoreCase)
             && (pos+32==bytes.Length || "|\r\n".IndexOf((char)bytes[pos+32])>=0),"构建字段发生变化。");
         Encoding.ASCII.GetBytes(newBuildKey).CopyTo(bytes,pos);
-        int tag=Array.FindIndex(baseStore.BuildInfoText.Split('\n')[0].Split('|'),x=>x.Split('!')[0]=="Tags");
+        int tag=Array.FindIndex(columns,x=>x.Split('!')[0]=="Tags");
         Need(tag>=0,"缺少语言字段。");
         int end=Array.IndexOf(bytes,(byte)10,start);
         if(end<0)end=bytes.Length;
@@ -1191,7 +1214,7 @@ internal sealed partial class Installer {
                (mp.SkippedUiScripts > 0 ? "，跳过重写脚本 " + mp.SkippedUiScripts + " 份" : "") + "）")
             : "（保留原表 " + mp.PassthroughEnglishDb2Tables + " 张）";
         return "Octo " + baseStore.Version + " (分卷 000.." + (replacement==null?baseStore.MaxArchiveNumber:replacement.Prior.Volumes.Keys.Max(f=>int.Parse(Path.GetExtension(f).Substring(1)))).ToString("D3") + ")：" +
-            "合入数据表 " + db2Ready + "/252 张"+(mp.Opaque.Count==0?"":"，另保留 "+mp.Opaque.Count+" 张中文封装（内部待验），附表 "+mp.Extra.Count+" 张")+"、界面脚本 " + uiReady + "/45 份"+(mp.ProviderOnly?"，另有 1 份仅提供基础词库":"")+"，中文字体映射 " + mp.Fonts + "/4，中文抽样可用 " + mp.CoveredFonts + "/4 " + hotfixTag + (mp.DynamicTooltip?"，已合入动态提示及天赋面板规则":"，提示框脚本未匹配，未合入动态规则")+"\r\n"+(mp.Login?"登录标签已适配":"登录标签未匹配，保留原版")+"，"+(mp.PluginChinese?"已加入插件简中兼容，实际效果取决于插件与加载顺序":"未启用插件简中兼容")+"\r\n"+String.Join("\r\n",mp.FontReport);
+            "合入数据表 " + db2Ready + "/"+(mp.TableCount-mp.RetiredTables.Count)+" 张"+(mp.RetiredTables.Count==0?"":"，本期已撤表 "+mp.RetiredTables.Count+" 张")+(mp.Opaque.Count==0?"":"，另保留 "+mp.Opaque.Count+" 张中文封装（内部待验），附表 "+mp.Extra.Count+" 张")+"、界面脚本 " + uiReady + "/45 份"+(mp.ProviderOnly?"，另有 1 份仅提供基础词库":"")+"，中文字体映射 " + mp.Fonts + "/4，中文抽样可用 " + mp.CoveredFonts + "/4 " + hotfixTag + (mp.DynamicTooltip?"，已合入动态提示及天赋面板规则":"，提示框脚本未匹配，未合入动态规则")+"\r\n"+(mp.Login?"登录标签已适配":"登录标签未匹配，保留原版")+"，"+(mp.PluginChinese?"已加入插件简中兼容，实际效果取决于插件与加载顺序":"未启用插件简中兼容")+"\r\n"+String.Join("\r\n",mp.FontReport);
     }
 
     bool inspecting;
@@ -1219,13 +1242,15 @@ internal sealed partial class Installer {
             using (var baseStore = OpenBase()) {
                 if(superseded) VerifySnapshot(baseStore,upgrade);
                 Phase("基础索引与分卷");
-                CheckBaseIndexes(baseStore,null,true);
+                var limitations=new List<string>();
+                CheckBaseIndexes(baseStore,null,true,false,limitations);
+                if(limitations.Count!=0)Observation="只读核对，不能发布。"+String.Join(" ",limitations);
                 NoteHistory(baseStore.BuildKey);
                 SelectBaseline(baseStore);
                 VerifyBaseline(baseStore);
                 progress(10, "正在预演本机 252 张数据表与 45 份界面脚本动态合入…");
                 var mp = BuildDynamicMergePlan(baseStore, native, false);
-                if(!mp.ContainerSupported)Observation=FailureInfo("check",mp.Cause??new InvalidDataException(mp.IncompatReason));
+                if(!mp.ContainerSupported)Observation+=(Observation==""?"":"\r\n")+FailureInfo("check",mp.Cause??new InvalidDataException(mp.IncompatReason));
                 Phase("检查可选贴图");
                 CheckOptionalArt();
                 var donorSum = ProbeDonor(native, progress);
@@ -1242,22 +1267,25 @@ internal sealed partial class Installer {
                            "，实际挂载数在安装后显示")
                         : "未选战网目录（将使用内置中文数据表与界面词库，贴图保留英文原图）");
 
-                Unsupported=!mp.ContainerSupported;
+                Unsupported=!mp.ContainerSupported || limitations.Count!=0;
                 if(mp.ContainerSupported && (mp.PassthroughEnglishDb2Tables>0 || mp.SkippedUiScripts>0 || mp.CoveredFonts<4 || !mp.DynamicTooltip))riskNote+="部分兼容，未匹配内容保留原文。\r\n";
-                if(replacement!=null && mp.ContainerSupported){
+                if(limitations.Count!=0){
+                    LimitedCheck=true;
+                    Result="只读核对，不能发布。"+String.Join(" ",limitations)+"未生成完整候选，也未验证还原。请导出诊断，保留现有文件。\r\n"+octoLine+"\r\n"+donorLine;
+                }else if(replacement!=null && mp.ContainerSupported){
                     Result="已核对原版分卷、索引、备份和资源兼容性。实际容量将在切换前完整暂存验证。\r\n"+octoLine+"\r\n"+donorLine;
                     if(damaged.Count!=0)Result+="\r\n已确认异常中文分卷归属，修复时会保留隔离副本。";
                 }else if (superseded && !mp.ContainerSupported) {
                     Result="检测到新构建，当前资源不支持重装，已保留原记录。\r\n"+octoLine;
                 } else if (superseded) {
-                    Result = "检测到新构建，合入预检通过。索引容量将在暂存阶段核对。\r\n" + octoLine + "\r\n" + donorLine;
+                    Result = "检测到新构建，主分支初检通过。兼容分支、实际容量和写后回读尚未验证。\r\n" + octoLine + "\r\n" + donorLine;
                 } else if (!mp.ContainerSupported) {
                     Result=octoLine+(mp.Cause is LocaleUnavailable && official==Reference &&
                         (Requested==EntryMode.Fresh || Requested==EntryMode.Addon)
                         ?" 安装时将核对原版后尝试兼容分支，本次未验证该分支。":" 本次检查未写入资源。");
                 } else if (Partial) {
                     CheckAddonIntact();
-                    Result = "当前已安装兼容提示插件，可直接升级为【简体中文】。\r\n" + octoLine + "\r\n" + donorLine;
+                    Result = "已有兼容提示插件，主分支初检通过。实际容量和写后回读尚未验证。\r\n" + octoLine + "\r\n" + donorLine;
                 } else {
                     Result = "主分支初检通过。暂存时核对兼容分支并逐桶预留 KMT 更新区。贴图超额保留原图，核心资源放不下时停止。" +
                         "\r\n" + octoLine + "\r\n" + donorLine;
@@ -1339,9 +1367,16 @@ internal sealed partial class Installer {
         readonly int[] left=new int[16];
         readonly HashSet<string> seen=new HashSet<string>(StringComparer.Ordinal);
         readonly CascStoreReader store;
+        readonly HashSet<int> required;
+        readonly bool trim;
         public int Skipped;
-        public TextureQuota(CascStoreReader source,IEnumerable<CascRecord> core,long optionalBytes,int manifests=4){
+        public bool CanTrim {get;private set;}
+        internal string Counts {get;private set;}
+        public TextureQuota(CascStoreReader source,IEnumerable<CascRecord> core,long optionalBytes,
+                            int manifests=4,HashSet<int> required=null,bool trim=false){
             store=source;
+            this.required=required;
+            this.trim=trim;
             long bytes=optionalBytes;
             foreach(var r in core)bytes+=30L+r.BlobSize;
             // Budget for extra volume prologues as well as manifest growth.
@@ -1353,8 +1388,7 @@ internal sealed partial class Installer {
                 left[i]=Kmt.Slots(b.Length,len);
             }
             foreach(var r in core)if(r.EKey!=null)Take(r.EKey,true);
-            bool tight=left.Any(n=>n<manifests+tags);
-            for(int i=0;i<16;i++)left[i]=tight?0:left[i]-manifests-tags;
+            for(int i=0;i<16;i++)left[i]-=manifests+tags;
         }
         bool Take(byte[] key,bool core){
             var prefix=CascHash.Slice(key,0,9);
@@ -1364,7 +1398,43 @@ internal sealed partial class Installer {
             if(!core && left[b]<=0){Skipped++;return false;}
             seen.Add(id);left[b]--;return true;
         }
-        public bool Allow(byte[] key){return Take(key,false);}
+        public bool Allow(byte[] key,int id,bool optional=true){
+            if(!optional || (required!=null && required.Contains(id)))return Take(key,true);
+            if(trim){Skipped++;return false;}
+            if(!Take(key,false))return false;
+            CanTrim=true;
+            return true;
+        }
+
+        // Match the writer's order, prefix reuse and split rule. Only the final
+        // generated manifest keys tell us which buckets they actually consume.
+        internal bool Fits(IEnumerable<CascRecord> files,out string detail){
+            var added=new int[16];
+            seen.Clear();
+            int volumes=0;
+            long pos=0;
+            foreach(var r in files){
+                var prefix=CascHash.Slice(r.EKey,0,9);
+                if(!seen.Add(CascHash.Hex(prefix)) || store.HasPrefix(prefix))continue;
+                if(OverlayArchiveWriter.StartsVolume(pos,r.BlobSize)){volumes++;pos=480;}
+                pos+=30L+r.BlobSize;
+                added[CascHash.Bucket(prefix)]++;
+            }
+            int min=int.MaxValue;
+            detail="";
+            var counts=new string[16];
+            for(int b=0;b<16;b++){
+                var idx=store.ActiveIdxBytes[b];
+                int available=Kmt.Slots(idx.Length,BitConverter.ToInt32(idx,32));
+                int need=added[b]+volumes;
+                counts[b]=b.ToString("x2")+" "+need+"/"+available;
+                if(available-need>=min)continue;
+                min=available-need;
+                detail="KMT 桶 "+b.ToString("x2")+" 需新增 "+need+" 行（含 "+volumes+" 个卷头），可用 "+available+" 行";
+            }
+            Counts=String.Join("，",counts);
+            return min>=0;
+        }
     }
 
     void InstallWithPinnedBase(NativePayloadData native,PinnedFiles inputs){
@@ -1465,6 +1535,12 @@ internal sealed partial class Installer {
                 long optionalBytes=donorSum.ExactLocsByAssetIdx.Keys.Sum(i=>(long)native.DonorAssets[i].BlteSize+30)
                     +donorSum.CrossVersionRecordsByFid.Values.Sum(r=>(long)r.BlobSize+30)
                     +native.EmbeddedAssets.Sum(r=>(long)r.Blte.Length+30);
+                var protectedArt=new HashSet<int>();
+                if(ProtectArt)foreach(var row in replacement.Prior.Checks.Concat(replacement.Prior.EnglishChecks))
+                    if(row.StartsWith("RESOURCE|texture|",StringComparison.Ordinal))protectedArt.Add(int.Parse(row.Split('|')[2]));
+                int coreLines=planLines.Count,coreNotes=mp.Notes.Count;
+                bool trimOptional=false;
+            RebuildCandidate:
                 var core=changedDb2AndAssets.Values.Concat(sharedUi.Values);
                 DynamicMergePlan pair=null;
                 CascRecord pairRec=null;
@@ -1477,7 +1553,7 @@ internal sealed partial class Installer {
                 }
 #endif
                 Phase("索引容量与可选贴图");
-                var quota=new TextureQuota(baseStore,core,optionalBytes,pair==null?4:5);
+                var quota=new TextureQuota(baseStore,core,optionalBytes,pair==null?4:5,protectedArt,trimOptional);
                 var known=KnownTextures(native);
 #if DUAL_LOCALE || (TEST && OFFLINE_LAB)
                 if(NativeLab){
@@ -1496,7 +1572,7 @@ internal sealed partial class Installer {
                     foreach (int id in emb.Fids) {
                         if(reserved.Contains(id)) continue;
                         byte[] old;
-                        if (mp.LiveEnCKeyByFid.TryGetValue(id,out old) && OriginalMatches(known,id,old) && !changedDb2AndAssets.ContainsKey(id) && quota.Allow(emb.EKey))
+                        if (mp.LiveEnCKeyByFid.TryGetValue(id,out old) && OriginalMatches(known,id,old) && !changedDb2AndAssets.ContainsKey(id) && quota.Allow(emb.EKey,id))
                             changedDb2AndAssets[id] = new CascRecord { OldCKey=old, CKey=emb.ZhCKey, EKey=emb.EKey, RawSize=actual, Blob=emb.Blte };
                     }
                 }
@@ -1504,7 +1580,7 @@ internal sealed partial class Installer {
                     byte[] old;
                     if (!mp.LiveEnCKeyByFid.TryGetValue(kv.Key,out old) || changedDb2AndAssets.ContainsKey(kv.Key)) continue;
                     if(reserved.Contains(kv.Key) || !OriginalMatches(known,kv.Key,old) || !CascHash.BytesEqual(old,kv.Value.OldCKey)) continue;
-                    if(!quota.Allow(kv.Value.EKey))continue;
+                    if(!quota.Allow(kv.Value.EKey,kv.Key))continue;
                     mappedTextures++;
                     kv.Value.OldCKey=old;
                     changedDb2AndAssets[kv.Key]=kv.Value;
@@ -1515,7 +1591,7 @@ internal sealed partial class Installer {
                         byte[] old;
                         if (!mp.LiveEnCKeyByFid.TryGetValue(fb.Fid,out old) || changedDb2AndAssets.ContainsKey(fb.Fid) ||
                             reserved.Contains(fb.Fid) || !OriginalMatches(known,fb.Fid,old) || !CanBindTexture(fb,old)) continue;
-                        if(!quota.Allow(asset.PreferredEKey))continue;
+                        if(!quota.Allow(asset.PreferredEKey,fb.Fid))continue;
                         includedExact.Add(i);
                         mappedTextures++;
                         changedDb2AndAssets[fb.Fid]=new CascRecord { OldCKey=old, CKey=asset.OrigZhCKey,
@@ -1523,9 +1599,8 @@ internal sealed partial class Installer {
                     }
                 }
                 quotaSkipped=quota.Skipped;
-                resources+="，贴图 "+mappedTextures+"，容量跳过 "+quotaSkipped;
                 ListResources(planLines,mp,native);
-                if(pair==null)PreserveArt(planLines);
+                PreserveArt(planLines,pair!=null);
 #if DUAL_LOCALE || (TEST && OFFLINE_LAB)
                 Projection projection=null;
                 if(NativeLab){
@@ -1533,12 +1608,9 @@ internal sealed partial class Installer {
                     progress(49,"核对原版分支、模型、贴图和地图数据…");
                     aliasPass=new AliasPass{Pins=inputs};
                     projection=ResolveProjection(baseStore,mp,aliasPass);
-                    aliasPass.Hash=SaveAliases(projection,planLines);
                     aliasPass.Rows=projection.Files;
                 }
 #endif
-                Phase("输出差异报告");
-                differencePath=WriteDifferenceReport(baseStore,mp,native,mappedTextures,quotaSkipped);
                 var missingFallbacks = new Dictionary<int,FallbackSpec>();
 
                 // 2. Build ROOT, vfs-9, vfs-root, and Encoding in memory!
@@ -1551,7 +1623,6 @@ internal sealed partial class Installer {
                 else
 #endif
                 newRootRaw = RootBuilder.Build(mp.OrigRoot, changedDb2AndAssets, sharedUi, missingFallbacks, out customEnRefs);
-                mp.OrigRoot = null;
                 byte[] rootCk, rootEk;
                 byte[] newRootBlob = BlteCodec.Encode(newRootRaw, out rootCk, out rootEk);
                 var rootRec = new CascRecord {
@@ -1573,7 +1644,6 @@ internal sealed partial class Installer {
                 }else
 #endif
                 CheckOriginalPaths(mp.OrigLanguage,newVfs9Raw);
-                mp.OrigLanguage = null;
                 byte[] vfs9Ck, vfs9Ek;
                 byte[] newVfs9Blob = BlteCodec.Encode(newVfs9Raw, out vfs9Ck, out vfs9Ek);
                 var vfs9Rec = new CascRecord {
@@ -1588,7 +1658,6 @@ internal sealed partial class Installer {
                     newVfsRootRaw=TvfsBuilder.UpdateTopTvfs(newVfsRootRaw,rootRec,pairRec,Reference);
                 }
 #endif
-                mp.OrigVfsRoot = null;
                 byte[] vfsRootCk, vfsRootEk;
                 byte[] newVfsRootBlob = BlteCodec.Encode(newVfsRootRaw, out vfsRootCk, out vfsRootEk);
                 var vfsRootRec = new CascRecord {
@@ -1610,7 +1679,6 @@ internal sealed partial class Installer {
                 encodingAdditions.Add(vfsRootRec);
 
                 byte[] newEncRaw = EncodingBuilder.Extend(mp.OrigEncoding, encodingAdditions,native.Specs);
-                mp.OrigEncoding = null;
                 byte[] encCk, encEk;
                 byte[] newEncBlob = BlteCodec.Encode(newEncRaw, out encCk, out encEk);
                 newEncRaw = null;
@@ -1618,6 +1686,42 @@ internal sealed partial class Installer {
                     OldCKey = CascHash.FromHex(baseStore.BuildConfig["encoding"].Split(' ')[0]),
                     CKey = encCk, EKey = encEk, RawSize = EstimateBlteRawSize(newEncBlob), Blob = newEncBlob
                 };
+
+                Phase("复核各桶实际容量");
+                var orderedDonor=donorSum.ExactLocsByAssetIdx.Where(kv=>includedExact.Contains(kv.Key))
+                    .OrderBy(kv=>kv.Value.Volume).ThenBy(kv=>kv.Value.Offset).ToList();
+                var exact=orderedDonor.Select(kv=>native.DonorAssets[kv.Key])
+                    .Select(a=>new CascRecord{EKey=a.PreferredEKey,cachedBlobSize=a.BlteSize});
+                string capacity;
+                bool fits=quota.Fits(exact.Concat(encodingAdditions.Where(r=>r.Blob!=null)).Concat(new[]{encRec}),out capacity);
+                resources+="\r\n"+(trimOptional?"撤下可选贴图后重算":"候选逐桶新增/可用")+"（含卷头） "+quota.Counts;
+                if(!fits && quota.CanTrim && !trimOptional){
+                    // No volume, alias sidecar or difference report has been written.
+                    // Discard only this draft's additions and rebuild exactly once.
+                    Idle();CheckNoDownloads();
+                    trimOptional=true;
+                    mappedTextures=0;
+                    includedExact.Clear();
+                    planLines.RemoveRange(coreLines,planLines.Count-coreLines);
+                    mp.Notes.RemoveRange(coreNotes,mp.Notes.Count-coreNotes);
+                    foreach(int id in changedDb2AndAssets.Keys.Where(id=>!reserved.Contains(id)).ToArray())
+                        changedDb2AndAssets.Remove(id);
+#if DUAL_LOCALE || (TEST && OFFLINE_LAB)
+                    mp.Stock.Clear();
+                    FastReferences=DecodedReferences=0;
+                    aliasPass=null;
+#endif
+                    mp.Notes.Add(capacity+"，已撤下未承诺的可选贴图重算。");
+                    goto RebuildCandidate;
+                }
+                resources+="\r\n贴图 "+mappedTextures+"，容量跳过 "+quotaSkipped+"，"+capacity;
+                Need(fits,capacity+"，无法安全写入。");
+#if DUAL_LOCALE || (TEST && OFFLINE_LAB)
+                if(NativeLab)aliasPass.Hash=SaveAliases(projection,planLines);
+#endif
+                Phase("输出差异报告");
+                differencePath=WriteDifferenceReport(baseStore,mp,native,mappedTextures,quotaSkipped);
+                mp.OrigRoot=mp.OrigLanguage=mp.OrigVfsRoot=mp.OrigEncoding=null;
 
                 // 3. Write new overlay data volumes after the last fully indexed volume.
                 Phase("写入暂存分卷");
@@ -1629,10 +1733,6 @@ internal sealed partial class Installer {
 
                     if (includedExact.Count > 0) {
                         using (var streamDonor = new CascStoreReader(Path.GetFullPath(Donor).TrimEnd('\\'), true)) {
-                            var orderedDonor = donorSum.ExactLocsByAssetIdx.Where(kv=>includedExact.Contains(kv.Key))
-                                .OrderBy(kv => kv.Value.Volume)
-                                .ThenBy(kv => kv.Value.Offset)
-                                .ToList();
                             int writtenDonor = 0;
                             foreach (var kv in orderedDonor) {
                                 var da = native.DonorAssets[kv.Key];
@@ -1672,6 +1772,7 @@ internal sealed partial class Installer {
                 string newCfgRel = "Data/config/" + newBuildKey.Substring(0, 2) + "/" + newBuildKey.Substring(2, 2) + "/" + newBuildKey;
                 bool reuseCfg = !Replaces(newCfgRel) && File.Exists(P(newCfgRel));
                 if (reuseCfg) {
+                    inputs.Read(P(newCfgRel));
                     Need(CascHash.BytesEqual(File.ReadAllBytes(P(newCfgRel)),newCfgBytes),
                          "目标构建配置文件内容冲突，已保留现有文件。");
                 } else {
@@ -1745,7 +1846,8 @@ internal sealed partial class Installer {
             Idle();
             CheckNoDownloads();
             Phase("提交同代索引");
-            ValidateBeforeSwitch(commit,origBuildHash,origShmemSig);
+            using(var retained=new PinnedFiles()){
+            ValidateBeforeSwitch(commit,origBuildHash,origShmemSig,retained);
             int switched=0;
             foreach(var k in commit.OrigFiles.Keys.Where(IsIndex)){
                 Need(CascHash.Sha256File(P(k))==commit.OrigFiles[k] && CascHash.Sha256File(P(StageDir+k))==commit.NewFiles[k],
@@ -1760,8 +1862,10 @@ internal sealed partial class Installer {
             Need(File.Exists(P(Mem)) ? CascHash.Sha256File(P(Mem))==origShmemSig : origShmemSig=="absent","索引缓存已变化。");
             Need(CascHash.Sha256File(P(Build)) == origBuildHash, "切换前 .build.info 发生变化。");
             CheckGenerations(commit);
+            CheckRetainedSet(commit,retained);
             Need(CascHash.Sha256File(P(StageDir+Build))==commit.NewFiles[Build],"暂存构建指针已改变。");
             Atomic(Build, File.ReadAllBytes(P(StageDir + Build)), true);
+            }
 
             Phase("安装后回读");
             progress(93, "正在从游戏目录独立回读验证新索引与中文资源…");
@@ -1774,7 +1878,7 @@ internal sealed partial class Installer {
 #endif
             );
 
-            ClearStage(newFilesHashes.Keys);
+            ClearStage(newFilesHashes);
             StableComponents();
             SaveState("installed");
             string post=FinishUpgrade();
@@ -1836,9 +1940,13 @@ internal sealed partial class Installer {
     TransactionPlan LoadPlan() {
         Need(File.Exists(P(PlanRel)), "缺少安装事务清单 plan.txt，已停止操作以保护现场。");
         var plan = new TransactionPlan();
+        var fields=new HashSet<string>();
+        var gens=new HashSet<int>();
         foreach (string line in File.ReadAllLines(P(PlanRel), Encoding.UTF8)) {
             if (string.IsNullOrWhiteSpace(line)) continue;
             string[] f = line.Split('|');
+            if(f[0]=="BASEKEY" || f[0]=="PATCHKEY" || f[0]=="CACHE" || f[0]=="SAMEINDEX" || f[0]=="PRIORADDON")
+                Need(f.Length==2 && fields.Add(f[0]) && (f[0]!="SAMEINDEX" || f[1]=="1"),"事务字段重复或损坏："+f[0]);
             if (f[0] == "ORIG" && f.Length == 3) plan.OrigFiles.Add(f[1],f[2]);
             else if (f[0] == "NEW" && f.Length == 3) plan.NewFiles.Add(f[1],f[2]);
             else if (f[0] == "BASEKEY" && f.Length==2) plan.BaseKey=f[1];
@@ -1867,7 +1975,11 @@ internal sealed partial class Installer {
             else if(f[0]=="EN"){Need(f.Length==9 && f[1]=="RESOURCE","兼容资源记录损坏。");plan.EnglishChecks.Add(line.Substring(3));}
             else if(f[0]=="PAIR"){Need(plan.PairSeal==null,"兼容清单重复。");plan.PairSeal=line;}
             else if (f[0] == "CACHE" && f.Length == 2) plan.CacheSig = f[1];
-            else if (f[0] == "NEWGEN" && f.Length == 3) plan.NewGens[int.Parse(f[1])] = uint.Parse(f[2]);
+            else if (f[0] == "NEWGEN"){
+                int b;
+                Need(f.Length==3 && int.TryParse(f[1],out b) && b>=0 && b<16 && gens.Add(b) &&
+                    uint.TryParse(f[2],out plan.NewGens[b]),"目标索引代号重复或损坏。");
+            }
         }
         ValidateLanguages(plan);
         Need(plan.OrigFiles.ContainsKey(Build) && plan.OrigFiles.Count == 17, "安装备份记录不完整。");
@@ -1886,8 +1998,26 @@ internal sealed partial class Installer {
             Need(plan.BaseKey!=null && plan.PatchKey!=null && plan.BaseKey!=plan.PatchKey &&
                 Regex.IsMatch(plan.BaseKey,"^[a-f0-9]{32}$") && Regex.IsMatch(plan.PatchKey,"^[a-f0-9]{32}$"),
                 "活动构建标识不完整，保留备份。");
+            Need(plan.NewFiles.Keys.All(k=>k==Build || IsVolume(k) || IsIndex(k) || k==ConfigPath(plan.PatchKey)),
+                "目标配置与补丁键不符，保留原件。");
+            if(CurrentPlan(plan)){
+                Need(gens.Count==16 && UniqueBuckets(plan),"目标索引分桶不完整。");
+                foreach(string rel in plan.OrigFiles.Keys.Where(IsIndex)){
+                    string name=Path.GetFileName(rel);
+                    Need(plan.NewGens[Convert.ToInt32(name.Substring(0,2),16)]==Convert.ToUInt32(name.Substring(2,8),16),
+                        "清单代号与同代索引文件不匹配。");
+                }
+            }
         }
         return plan;
+    }
+
+    static bool CurrentPlan(TransactionPlan p){
+        return p.SameIndex && p.Release!=null && p.Release.StartsWith("5.7.0/",StringComparison.Ordinal);
+    }
+    static bool UniqueBuckets(TransactionPlan p){
+        var buckets=p.OrigFiles.Keys.Where(IsIndex).Select(k=>Convert.ToInt32(Path.GetFileName(k).Substring(0,2),16));
+        return buckets.OrderBy(x=>x).SequenceEqual(Enumerable.Range(0,16));
     }
 
     string ReadState() {
@@ -1926,27 +2056,32 @@ internal sealed partial class Installer {
         return stage;
     }
 
-    void ClearStage(IEnumerable<string> knownRels) {
-        string stageRoot = P(StageDir);
-        if (!Directory.Exists(stageRoot)) return;
-        if (knownRels != null) {
-            foreach (string rel in knownRels) {
-                string fp = P(StageDir + rel);
-                if (File.Exists(fp)) File.Delete(fp);
+    // A staging directory name does not prove ownership of its contents.
+    void ClearStage(IDictionary<string,string> known) {
+        try{
+            string root=P(StageDir).TrimEnd(Path.DirectorySeparatorChar);
+            if(!Directory.Exists(root))return;
+            var dirs=new HashSet<string>(StringComparer.OrdinalIgnoreCase){root};
+            foreach(var kv in known){
+                string path=P(StageDir+kv.Key);
+                for(string d=Path.GetDirectoryName(path);d.Length>root.Length;d=Path.GetDirectoryName(d))dirs.Add(d);
+                if(File.Exists(path) && CascHash.Sha256File(path)==kv.Value)
+                    DiscardHeld(StageDir+kv.Key,kv.Value);
             }
+            foreach(string d in dirs.OrderByDescending(x=>x.Length)){
+                CheckTree(d);
+                if(Directory.Exists(d) && !Directory.EnumerateFileSystemEntries(d).Any())Directory.Delete(d,false);
+            }
+            if(!Directory.Exists(root))return;
+        }catch(Exception e){
+            if(!(e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException))throw;
         }
-        foreach (string f in Directory.GetFiles(stageRoot, "*", SearchOption.AllDirectories)) {
-            CheckTree(f);
-            string rel=f.Substring(stageRoot.TrimEnd('\\').Length+1).Replace('\\','/');
-            if(rel==Build || IsVolume(rel) || IsIndex(rel) ||
-               Regex.IsMatch(rel,@"^Data/config/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{32}\z")) File.Delete(f);
-        }
-        foreach (string d in Directory.GetDirectories(stageRoot, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length)) {
-            CheckTree(d);
-            if (Directory.Exists(d) && !Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d, false);
-        }
-        if (Directory.Exists(stageRoot) && !Directory.EnumerateFileSystemEntries(stageRoot).Any())
-            Directory.Delete(stageRoot, false);
+        recoveryNote+="\r\n暂存内有未确认或占用的文件，已保留："+StageDir;
+    }
+
+    bool IndependentBackup(TransactionPlan plan){
+        return plan.SameIndex && !Legacy54 && UniqueBuckets(plan) &&
+            Directory.GetFiles(P(BackupDir+"Data/data"),"*.idx").Length==16;
     }
 
     void VerifyBackupFiles(TransactionPlan plan) {
@@ -1956,7 +2091,11 @@ internal sealed partial class Installer {
         }
         if (plan.CacheSig != "absent") {
             string cp = P(BackupDir + Mem);
-            Need(File.Exists(cp) && CascHash.Sha256File(cp) == plan.CacheSig, "备份 shmem 缓存校验不匹配。");
+            if(!File.Exists(cp) || CascHash.Sha256File(cp)!=plan.CacheSig){
+                Need(IndependentBackup(plan),"备份 shmem 缓存校验不匹配。");
+                const string note="\r\n旧 shmem 副本缺失或不匹配，按清单中唯一的 16 份原索引核对。";
+                if(!recoveryNote.Contains(note))recoveryNote+=note;
+            }
         }
     }
 
@@ -2034,6 +2173,29 @@ internal sealed partial class Installer {
 
     }
 
+    // A draft may be withdrawn without its own copies only while the exact
+    // previous build and indexes are still live. Never use this for a rollback.
+    bool Unpublished(TransactionPlan draft,PinnedFiles pins){
+        if(storeDir!=Store || !CurrentPlan(draft) || !UniqueBuckets(draft) || draft.Volumes.Count==0)return false;
+        var expected=draft.OrigFiles;
+        if(HasPending){
+            pins.Read(P(State));
+            var active=File.ReadAllLines(P(State));
+            if(active.Length!=2 || !TxId(active[0]) || active[0]==transaction || active[1]!="installed")return false;
+            string candidate=transaction;
+            try{
+                transaction=active[0];
+                pins.Read(P(PlanRel));
+                var prior=LoadPlan();
+                if(!prior.SameIndex || !expected.Keys.All(prior.NewFiles.ContainsKey))return false;
+                VerifyBackupFiles(prior);
+                expected=prior.NewFiles;
+            }finally{transaction=candidate;}
+        }
+        return draft.OrigFiles.Keys.All(k=>Digest(pins.Read(P(k)))==expected[k]) &&
+            draft.NewFiles.Keys.Where(k=>!draft.OrigFiles.ContainsKey(k)).All(k=>!File.Exists(P(k)) || expected.ContainsKey(k));
+    }
+
     void Restore() {
         Phase("还原前复核");
         progress(8, "正在核对安装事务记录与原始备份…");
@@ -2044,15 +2206,24 @@ internal sealed partial class Installer {
         }
         string phase = ReadState();
         var plan = LoadPlan();
-        VerifyBackupFiles(plan);
-
-        if(Legacy54 && phase!="extracting")Need(plan.NewFiles.ContainsKey(Build),"5.4 清单缺少构建记录，已停止。");
         if (phase == "extracting") {
-            ClearStage(plan.NewFiles.Keys);
-            EndTransaction();
-            Result = "已清理未完成的暂存文件，原版文件未受影响。";
+            using(var pins=new PinnedFiles()){
+                string draft=transaction;
+                pins.Read(P(PlanRel));
+                try{VerifyBackupFiles(plan);}
+                catch(InvalidOperationException){
+                    if(!Unpublished(plan,pins))throw;
+                    recoveryNote+="\r\n候选备份不完整，已核对原有活动文件，仅撤回未发布的候选。";
+                }
+                Need(ReadState()=="extracting" && transaction==draft,"暂存事务已改变。");
+                ClearStage(plan.NewFiles);
+                EndTransaction();
+            }
+            Result = "已撤回未完成的暂存记录，未改写游戏文件。";
             return;
         }
+        VerifyBackupFiles(plan);
+        if(Legacy54)Need(plan.NewFiles.ContainsKey(Build),"5.4 清单缺少构建记录，已停止。");
 
         CheckNoDownloads();
         string curBuildHash = CurrentOrInterruptedBuild(plan,phase);
@@ -2067,7 +2238,7 @@ internal sealed partial class Installer {
         using(var pins=new PinnedFiles()){
             pins.Read(P(PlanRel));
             foreach(var rel in plan.OrigFiles.Keys)pins.Read(P(BackupDir+rel));
-            if(plan.CacheSig!="absent")pins.Read(P(BackupDir+Mem));
+            if(plan.CacheSig!="absent" && !IndependentBackup(plan))pins.Read(P(BackupDir+Mem));
             VerifyBackupFiles(plan);
             PreflightEnglish(plan,pins);
             string primary=plan.BaseLanguage==LanguageBranch.Chinese?"原版简体中文":"英文";
@@ -2101,11 +2272,12 @@ internal sealed partial class Installer {
             Phase("还原索引与分卷");
             progress(55,"正在回读"+primary+"构建并核对分卷引用…");
             Idle();CheckNoDownloads();
-            GuardRestoreIndexes(plan);
+            GuardRestoreIndexes(plan,false,pins);
             Need(CascHash.Sha256File(P(Journal))==restoringMarker,"还原期间事务记录已变化。");
             if(plan.SameIndex)CheckRestored(plan,pins);
             foreach(var kv in plan.NewFiles) {
                 if(kv.Key==Build || (plan.SameIndex && IsIndex(kv.Key)))continue;
+                if(IsVolume(kv.Key) && File.Exists(P(kv.Key)))CheckRetainedSet(plan,pins);
                 string changed;
                 if(damaged.TryGetValue(kv.Key,out changed)){
                     GuardRestoreIndexes(plan);
@@ -2116,10 +2288,10 @@ internal sealed partial class Installer {
                 }else RemoveOwned(kv.Key,kv.Value);
             }
             string warning="";
-            if(!Legacy54 && Partial && (!plan.PriorAddon || phase=="installed" && !HasPending)){
+            if(!ResidualOnly && !Legacy54 && Partial && (!plan.PriorAddon || phase=="installed" && !HasPending)){
                 try{RemoveAddon();}catch(Exception e){warning=" 已保留提示插件。"+e.Message;}
             }
-            ClearStage(plan.NewFiles.Keys);
+            ClearStage(plan.NewFiles);
             Phase("还原后回读");
             progress(95,"正在独立回读"+primary+"索引、配置与核心资源…");
             CheckRestored(plan);
@@ -2167,16 +2339,22 @@ internal sealed partial class Installer {
                     downloadFence=new DownloadFence();
                     CheckNoDownloads();
                 }
+                if(ResidualOnly)Need(action=="restore" && !HasSwitch && !Installed,"活动记录已变化，请重新检查。");
                 if(HasSwitch){
                     Need(action=="restore" || action=="smart","有未完成的升级，请使用「恢复安装」或「还原英文」。");
                     Need(!Recoverable.Any(x=>x!=Store && (File.Exists(P(x+"/active.txt")) || File.Exists(P(x+"/pending.txt")))),"检测到其它版本活动记录，已停止。");
                     BeginMemo();damaged.Clear();ObserveComponents();
                     RecoverSwitch(action=="restore");SaveVolumes();progress(100,"恢复完成");return;
                 }
-                if(action=="restore") { SelectRecoveryStore(); ReattachLegacy(); }
+                if(action=="restore") {
+                    SelectRecoveryStore();
+                    if(ResidualOnly)Need(!Installed,"发现新的活动记录，请重新检查。");
+                    ReattachLegacy();
+                }
                 if(HasPending && action!="restore" && action!="smart") throw new InvalidOperationException("检测到中断的重装，请先点击还原英文，撤回本次未完成的操作。");
                 riskNote="";Result="";recoveryNote="";damaged.Clear();BeginMemo();
                 if(action=="restore" && !Installed && QuarantineDetached()){progress(100,"隔离完成");return;}
+                if(ResidualOnly && !Installed){Result="未发现可核对的残留，已保留现有文件。";return;}
                 if(action=="inspect" || action=="check" || action=="auto" || action=="install" || action=="smart")ObserveComponents();
                 if (action == "inspect" || action == "check") InspectOnly();
                 else if(action=="smart"){if(InstallSelected()){if(ManageShortcut)RefreshLink(false);return;}}

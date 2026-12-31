@@ -170,6 +170,7 @@ internal sealed partial class Window : Form {
                 }else data.Popup="report";
             }else if(kind=="export"){data.Notice="诊断已导出到本机。";}
             else{
+                if(kind=="restore" || kind=="residual" || kind=="check" || kind=="install")data.Residual=false;
                 if(op.WroteOptions)data.CommitOptions();
                 data.InspectQuick();
                 if(kind=="check"){data.Mode=op.Mode;data.Continuing=op.Continuing;}
@@ -177,6 +178,7 @@ internal sealed partial class Window : Form {
             }
         }catch(Exception ex){
             data.Failure=op.Failed(ex);
+            if(kind=="check" || kind=="install")data.Residual=op.ResidualHint;
             data.Details=ex.Message;data.Popup="report";if(kind=="play")data.Last="启动未确认，请查看详情";
             data.InspectQuick();
         }finally{
@@ -297,6 +299,7 @@ internal sealed partial class Window : Form {
                     }else Operate("install");
                     break;
                 case "restore":data.Popup="restore";break;
+                case "yesResidual":Operate("residual");break;
                 case "yesRestore":Operate("restore");break;
                 case "yesInstall":Operate("install");break;
                 case "check":Operate("check");break;

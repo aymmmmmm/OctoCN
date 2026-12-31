@@ -92,6 +92,8 @@ internal sealed partial class Installer {
         foreach(var kv in p.Zh){
             if(kv.Value.Flag(r)!=16 || targets.Contains(kv.Key))continue;
             RootBuilder.Slot en;
+            if(mp.PrivateTables.ContainsKey(kv.Key) && mp.PreservedTables.Count==mp.PrivateTables.Count &&
+               !missing.Contains(kv.Key) && p.En.TryGetValue(kv.Key,out en) && en.Flag(r)==16)continue;
             Need(p.En.TryGetValue(kv.Key,out en) && CascHash.CompareBytes(r,en.Ck,r,kv.Value.Ck,16)==0,
                 "出现新的中文语言专用数据表 "+kv.Key+"，需核对表定义。");
         }

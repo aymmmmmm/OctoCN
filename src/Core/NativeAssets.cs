@@ -103,7 +103,7 @@ internal sealed partial class Installer {
                 string kind=StockKind(id,raw);
                 Need((zh[id].Flag(mp.OrigRoot)==1)==(kind=="video"),"原版影片或音轨布局变化 "+id);
                 if(kind==null){mp.Notes.Add("保留未识别原件 "+id);continue;}
-                if(!quota.Allow(a.EK))continue;
+                if(!quota.Allow(a.EK,id,kind=="texture" && mp.LiveEnCKeyByFid.ContainsKey(id)))continue;
                 if(a.DonorIndex>=0){included.Add(a.DonorIndex);copies++;}
                 mp.Stock.Add(id,kind);
                 mp.ChangedDb2AndAssets.Add(id,new CascRecord{OldCKey=a.CK,CKey=a.CK,EKey=a.EK,RawSize=a.Size,

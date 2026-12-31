@@ -364,7 +364,9 @@ internal static class IndexV7 {
         }
         return h;
     }
-    internal static bool Validate(byte[] data,int bucket,string file){
+    // Geometry and integrity are needed for reads. Spare update pages are
+    // required for generated indexes and for the write-side comparison only.
+    internal static bool Validate(byte[] data,int bucket,string file,bool requireReserve=true){
         string error="索引 "+Path.GetFileName(file)+" ";
         if(data.Length<40 || BitConverter.ToUInt32(data,0)!=16 || BitConverter.ToUInt16(data,8)!=7 ||
            data[10]!=bucket || data[11]!=0 || data[12]!=4 || data[13]!=5 || data[14]!=9 || data[15]!=30)
@@ -374,7 +376,7 @@ internal static class IndexV7 {
         if(h!=BitConverter.ToUInt32(data,4))throw new InvalidDataException(error+"头部校验失败。请保留现场并完成官方校验。");
         int n=BitConverter.ToInt32(data,32);
         if(n<=0 || n%18!=0 || n>data.Length-40)throw new InvalidDataException(error+"记录区长度异常。");
-        Kmt.Check(data.Length,n,file);
+        if(requireReserve)Kmt.Check(data.Length,n,file);
         uint expected=BitConverter.ToUInt32(data,36);
         bool single=Rows(data,n,false)!=expected;
         if(single && Rows(data,n,true)!=expected)throw new InvalidDataException(error+"记录区校验失败。请保留现场并完成官方校验。");
@@ -413,10 +415,11 @@ internal sealed class VolumeLayout {
         return tag;
     }
     static string Name(int n){return "data."+n.ToString("D3");}
-    static byte[] Start(string path,int n){
+    static byte[] Start(string path,int n,long end=0){
         if(!File.Exists(path))throw new InvalidDataException(Name(n)+" 缺失。");
         if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException(Name(n)+" 是链接。");
         using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            if(f.Length<end)throw new InvalidDataException(Name(n)+" 普通记录超出实体长度。");
             var b=new byte[480];int p=0;
             while(p<b.Length){
                 int got=f.Read(b,p,b.Length-p);
@@ -427,7 +430,18 @@ internal sealed class VolumeLayout {
         }
     }
     public static VolumeLayout Inspect(byte[][] idx,Func<int,string> file){
+        return Inspect(idx,file,null);
+    }
+    // A read-only probe may inspect partial original markers. Its result cannot
+    // be used to open a writer. It never infers rows or substitutes another index.
+    internal static Dictionary<int,int> ProbeOriginal(byte[][] idx,Func<int,string> file,out int last){
+        var missing=new Dictionary<int,int>();
+        last=Inspect(idx,file,missing).Last;
+        return missing;
+    }
+    static VolumeLayout Inspect(byte[][] idx,Func<int,string> file,Dictionary<int,int> missing){
         var refs=new byte[1024,16][];
+        var ends=new long[1024];
         int last=-1;
         for(int bucket=0;bucket<16;bucket++){
             byte[] buf=idx[bucket];
@@ -443,6 +457,7 @@ internal sealed class VolumeLayout {
                 if(len!=30){
                     if(len<30||pos<480||pos+(long)len>0x40000000L)
                         throw new InvalidDataException(Name(n)+" 普通资源起点或长度异常。");
+                    ends[n]=Math.Max(ends[n],pos+(long)len);
                     continue;
                 }
                 if(pos!=bucket*30)throw new InvalidDataException(Name(n)+" 分段头错桶或偏移异常，桶 "+bucket+"，偏移 "+pos+"。");
@@ -451,12 +466,16 @@ internal sealed class VolumeLayout {
             }
         }
         if(last<0)throw new InvalidDataException("没有活动分卷。");
-        var first=Start(file(0),0);
+        var first=Start(file(0),0,missing==null?0:ends[0]);
         var layout=new VolumeLayout(first,last);
         for(int n=0;n<=last;n++){
             int count=0;
             for(int i=0;i<16;i++)if(refs[n,i]!=null)count++;
-            if(count!=16){
+            if(missing!=null && n>0 && count>0 && count<16 && ends[n]>480){
+                int absent=0;
+                for(int i=0;i<16;i++)if(refs[n,i]==null)absent|=1<<i;
+                missing.Add(n,absent);
+            }else if(count!=16){
                 var slots=new List<int>();
                 for(int i=0;i<16;i++)if(refs[n,i]==null)slots.Add(i);
                 var error=new InvalidDataException(Name(n)+" 分段头索引引用仅 "+count+"/16，缺少槽位 "+String.Join(",",slots)+"。"+
@@ -465,10 +484,11 @@ internal sealed class VolumeLayout {
                 error.Data["missingSlots"]=slots.ToArray();
                 throw error;
             }
-            var block=n==0?first:Start(file(n),n);
+            var block=n==0?first:Start(file(n),n,missing==null?0:ends[n]);
             for(int i=0;i<16;i++){
                 var key=layout.Key(n,i);
-                if((CascHash.Bucket(key)+1)%16!=i || CascHash.CompareBytes(key,0,refs[n,i],0,9)!=0)
+                if((CascHash.Bucket(key)+1)%16!=i ||
+                   (refs[n,i]!=null && CascHash.CompareBytes(key,0,refs[n,i],0,9)!=0))
                     throw new InvalidDataException(Name(n)+" 分段头键与索引或分桶规则不符，槽位 "+i+"。");
                 var expected=CascHash.ArchiveHeader(key,0,((long)n<<30)+30*i,1);
                 if(CascHash.CompareBytes(block,30*i,expected,0,30)!=0)
@@ -562,12 +582,49 @@ internal sealed class CascStoreReader : IDisposable {
     public readonly string Product;
     public readonly string Tags;
     public readonly int ActiveLineIndex;
+    // Header/backup readers can replay legacy decisions. Only fresh writes and
+    // adoption of an updated client require an unambiguous active row.
+    internal readonly bool UniqueBuildRow;
+    // One char per byte preserves comments, BOM and non-ASCII extension fields.
+    internal static readonly Encoding ConfigCodec=Encoding.GetEncoding(28591);
+    internal static readonly Regex ConfigLine=new Regex(
+        @"(?m)^(?:\xEF\xBB\xBF)?[ \t]*(?<name>[a-zA-Z0-9_-]+)[ \t]*=(?<value>[^#\r\n]*)");
+    internal readonly HashSet<string> RepeatedConfig=new HashSet<string>();
     public readonly Dictionary<string, string> BuildConfig = new Dictionary<string, string>();
     public readonly byte[] BuildConfigBytes;
+    internal void CheckWriteTarget(){
+        if(!UniqueBuildRow)throw new InvalidOperationException(".build.info 无法唯一确认活动构建，已保留原件。");
+        foreach(string name in RepeatedConfig)
+            if(Regex.IsMatch(name,@"^(?:root|encoding|vfs-root)(?:-size)?$"))
+                throw new InvalidDataException("构建配置字段重复 "+name);
+        foreach(string name in new[]{"root","encoding","vfs-root"}){
+            string fields;
+            if(!BuildConfig.TryGetValue(name,out fields) || !Regex.IsMatch(fields,@"^[0-9A-Fa-f]{32} [0-9A-Fa-f]{32}$"))
+                throw new InvalidDataException("构建配置缺少唯一有效的清单键对 "+name);
+        }
+    }
     public readonly string[] ActiveIdxRelPaths = new string[16];
     public readonly byte[][] ActiveIdxBytes = new byte[16][];
     public readonly bool[] SingleSeed=new bool[16];
     public readonly uint[] ActiveIdxGenerations = new uint[16];
+    internal void CheckLanguageLinks(byte[] top, LanguageBranch branch,byte[] key){
+        // Numbered VFS records are optional. A record for this CKey must
+        // describe the same object as the selected top-level directory.
+        string ck=CascHash.Hex(key);
+        foreach(Match line in ConfigLine.Matches(ConfigCodec.GetString(BuildConfigBytes))){
+            string name=line.Groups["name"].Value.ToLowerInvariant();
+            if(!Regex.IsMatch(name,@"^vfs-[0-9]+$"))continue;
+            var fields=line.Groups["value"].Value.Split(new[]{' ','\t'},StringSplitOptions.RemoveEmptyEntries);
+            if(fields.Length==0 || !String.Equals(fields[0],ck,StringComparison.OrdinalIgnoreCase))continue;
+            if(fields.Length!=2 || !Regex.IsMatch(fields[1],@"^[0-9a-fA-F]{32}$") ||
+                RepeatedConfig.Contains(name) || RepeatedConfig.Contains(name+"-size"))
+                throw new InvalidDataException("语言清单字段缺失或重复 "+name);
+            TvfsBuilder.WalkTvfsAny(top,(path,p,c,e,l)=>{
+                if(path==branch.Path && CascHash.CompareBytes(top,c,CascHash.FromHex(fields[1]),0,9)!=0)
+                    throw new InvalidDataException("语言目录与构建配置的编码键不一致 "+name);
+            });
+        }
+    }
     public readonly int MaxArchiveNumber;
 
     readonly Dictionary<string, IdxLocation> indexMap = new Dictionary<string, IdxLocation>(StringComparer.Ordinal);
@@ -595,22 +652,25 @@ internal sealed class CascStoreReader : IDisposable {
             iVer = cols.IndexOf("Version"), iTags = cols.IndexOf("Tags"), iProd = cols.IndexOf("Product");
         if (iBuild < 0) throw new InvalidOperationException(".build.info 缺少 Build Key 字段。");
 
-        int chosen = -1;
+        int chosen = -1, activeRows=0;
+        bool ambiguous=new[]{"Build Key","Active","Product","Tags"}.Any(name=>cols.Count(c=>c==name)>1);
         for (int i = 1; i < lines.Length; i++) {
             if (string.IsNullOrWhiteSpace(lines[i])) continue;
             var f = lines[i].Split('|');
-            if (f.Length != cols.Count) continue;
+            if (f.Length != cols.Count) {
+                if(iActive<0 || iActive>=f.Length || f[iActive]!="0")ambiguous=true;
+                continue;
+            }
             bool isActive = iActive < 0 || f[iActive] == "1";
+            if(isActive)activeRows++;
+            else if(f[iActive]!="0")ambiguous=true;
             string tags = iTags >= 0 ? f[iTags] : "";
             if (preferZhDonor) {
                 if (tags.IndexOf("zhCN", StringComparison.OrdinalIgnoreCase) >= 0 && (chosen < 0 || isActive)) {
                     chosen = i;
                     if (isActive) break;
                 }
-            } else if (isActive) {
-                chosen = i;
-                break;
-            }
+            } else if (isActive && chosen<0) chosen=i;
         }
         if (chosen < 0) {
             for (int i = 1; i < lines.Length; i++) {
@@ -620,6 +680,7 @@ internal sealed class CascStoreReader : IDisposable {
         }
         if (chosen < 0) throw new InvalidOperationException(".build.info 中未找到有效构建行。");
 
+        UniqueBuildRow=!preferZhDonor && !ambiguous && activeRows==1;
         ActiveLineIndex = chosen;
         var row = lines[chosen].Split('|');
         BuildKey = row[iBuild].Trim().ToLowerInvariant();
@@ -636,9 +697,10 @@ internal sealed class CascStoreReader : IDisposable {
             BuildConfigBytes = File.ReadAllBytes(cfgPath);
             if (CascHash.Hex(CascHash.Md5(BuildConfigBytes)) != BuildKey)
                 throw new InvalidOperationException("构建配置文件校验不匹配。");
-            foreach (string l in Encoding.ASCII.GetString(BuildConfigBytes).Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)) {
-                int eq = l.IndexOf(" = ", StringComparison.Ordinal);
-                if (eq > 0 && !l.StartsWith("#")) BuildConfig[l.Substring(0, eq).Trim()] = l.Substring(eq + 3).Trim();
+            foreach(Match line in ConfigLine.Matches(ConfigCodec.GetString(BuildConfigBytes))){
+                string name=line.Groups["name"].Value.ToLowerInvariant();
+                if(BuildConfig.ContainsKey(name))RepeatedConfig.Add(name);
+                BuildConfig[name]=Regex.Replace(line.Groups["value"].Value.Trim(),@"[ \t]+"," ");
             }
         } else if (!preferZhDonor) {
             throw new InvalidOperationException("缺少构建配置文件: " + cfgPath);
@@ -662,19 +724,20 @@ internal sealed class CascStoreReader : IDisposable {
         }
         MaxArchiveNumber = maxVol;
 
+        var allIdx = Directory.GetFiles(dataDir, "*.idx")
+            .Where(p => Regex.IsMatch(Path.GetFileName(p), "^(?i)[0-9a-f]{10}\\.idx$"))
+            .ToList();
+
         uint[] shmemGens = null;
         string shmemPath = Path.Combine(dataDir, "shmem");
-        if (!preferZhDonor && File.Exists(shmemPath)) {
+        // A sole index per bucket needs no cache. Never change live selection.
+        if (!preferZhDonor && !(backupView && allIdx.Count==16) && File.Exists(shmemPath)) {
             byte[] sm = File.ReadAllBytes(shmemPath);
             if (sm.Length >= 336 && BitConverter.ToUInt32(sm, 0) == 5) {
                 shmemGens = new uint[16];
                 for (int b = 0; b < 16; b++) shmemGens[b] = BitConverter.ToUInt32(sm, 272 + b * 4);
             }
         }
-
-        var allIdx = Directory.GetFiles(dataDir, "*.idx")
-            .Where(p => Regex.IsMatch(Path.GetFileName(p), "^(?i)[0-9a-f]{10}\\.idx$"))
-            .ToList();
 
         for (int b = 0; b < 16; b++) {
             string prefix = b.ToString("x2");
@@ -700,7 +763,7 @@ internal sealed class CascStoreReader : IDisposable {
             if (tableLen < 0 || tableLen % 18 != 0 || tableLen > buf.Length - 40)
                 throw new InvalidOperationException("资源索引损坏: " + Path.GetFileName(pick.Path));
 
-            if(!preferZhDonor) SingleSeed[b]=IndexV7.Validate(buf,b,pick.Path);
+            if(!preferZhDonor) SingleSeed[b]=IndexV7.Validate(buf,b,pick.Path,false);
             ActiveIdxRelPaths[b] = "Data/data/" + Path.GetFileName(pick.Path);
             ActiveIdxBytes[b] = buf;
             ActiveIdxGenerations[b] = pick.Gen;

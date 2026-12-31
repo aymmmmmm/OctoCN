@@ -1,0 +1,23 @@
+{
+  "src/Core/CascBuilders.cs": "4803ab4bb14f64c23c5a4d2d9475c7bdb8dee5922f9e4421f7a05d07b97515d1",
+  "src/Core/CascEngine.cs": "cc55eede8f468fb91d4185559cd465d9e01b5a270c6b9c7d49c28df7829f5824",
+  "src/Core/NativeAssets.cs": "c624f7a71772829813580c649e59e3081f34b4e1c66b2448e3bf5b94fc1849ca",
+  "src/Core/NativeProjection.cs": "38e10c0004d892e736f4d30053dd3483b0953cf053776d2748d67b0ea1565646",
+  "src/Core/NativeTables.cs": "e14f45aa31e7bfa771a3d4a00073d4c9eb18f479dd18328e1d38bf56a3c99201",
+  "src/Core/Resources.cs": "9123d5b8f614e4dfb19ce9141ccd9da135f6e106c76e33467723bfd841627a86",
+  "src/Installer/Diagnostics.cs": "04a149354efdfc2d764ab805c127a0bdc09014bd9ee13bbed9b118194f45d9e0",
+  "src/Installer/Guard557.cs": "4f81d9f80533709c8456f99de6ae67f9a8cf6a7e1e8934d986476b1d94030f4e",
+  "src/Installer/Install.cs": "dd7e560a661a0221d914dbdab4f84f380ae2de4bea981fbc4e5e21a118580051",
+  "src/Installer/Legacy54.cs": "c4bb398ebf2cc95600356a04a68eb57407d6b1ac14b261f4b0cf2832efe05915",
+  "src/Installer/Ownership.cs": "13363e62493442a937d01455a8f02d637a58f27d49b1d27a8223d633c2be081f",
+  "src/Installer/SwitchJournal.cs": "cfe1c22b904a29792de4b9efc7b20af8e77bc547417972c1a6b4168e1714699a",
+  "src/Installer/Updates.cs": "7a5a65bf451fb701dcecd717a792c0923090067cafcee521187ff2f53aa69a8d",
+  "src/Installer/Workflow.cs": "790227241ec73e86cb8ec95e3a146745141e3af0aeed8732a9027e629c4442a7",
+  "src/Localization/DualLocale.cs": "6190afaed3f8939a927674b43e94cfda86a09a39a833fcb5e5ba7bb554d13e8b",
+  "src/Localization/LocaleOptions.cs": "0ec457d032ee605efcb0cbe575c20b65bf61ae6914261611fa01835ac3b34e7e",
+  "src/UI/AccountsView.cs": "743b96fead2e09e50a0fb515b9fba75caa9073ae309aec57da0511f2a5c586b2",
+  "src/UI/Desktop.cs": "919756d86bfb656a964ee58acaf92c8606a278c0217150aec28db275ab1dca75",
+  "src/UI/Pages.cs": "813d8d6a02c500cad863b56f3ea80bcf32cc57fb32c582ad687877ed54592124",
+  "src/UI/Session.cs": "d544ade8a06da6d4a983ec7059125c8b845608b8cc5290fed310f908700a0aff",
+  "src/UI/TaskRunner.cs": "f7490ae3aff54a82b9fae42f586502964b38fafe4ca8dccfd574e1dee5dd7994"
+}

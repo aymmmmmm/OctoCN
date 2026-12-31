@@ -59,7 +59,7 @@ internal sealed partial class View {
         Row(332,"无限游戏目录",s.Root==""?"选择包含 Data 和 _forever_ 的游戏根目录":s.Root,6,false);
         Ghost("paths","管理客户端",626,340,101,38);
         Status("log",s.Status,s.Changed?"点「"+s.PatchAction+"」后生效":s.Details!=""?"查看最近操作详情":"安装和修复均不会启动游戏",s.Mode==EntryMode.Active);
-        if(!s.Fresh && s.Ready && !s.NeedsRestore)Ghost("restore","还原英文",415,424,112,48,Soft);
+        if((!s.Fresh || s.Residual) && s.Ready && !s.NeedsRestore)Ghost("restore",s.Fresh?"核对残留":"还原英文",415,424,112,48,Soft);
         Primary("patch",s.PatchAction);
     }
     void Preferences(){

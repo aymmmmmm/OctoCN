@@ -9,6 +9,7 @@ internal sealed class TaskRunner {
     internal string Result,LaunchStage,Preference;
     internal bool WroteOptions,Started;
     Installer app;
+    internal bool ResidualHint {get{return app!=null && app.NeedsRestore && (Mode==EntryMode.Fresh || Mode==EntryMode.Addon);}}
     internal string Failed(Exception ex){
         if(Kind=="export" || Kind=="play" || Kind=="entry")return Failure;
         return app==null?Kind+" "+ex.GetType().Name+" "+Installer.ErrorCategory(ex.Message):app.DiagnosticSnapshot(Kind,ex);
@@ -30,8 +31,9 @@ internal sealed class TaskRunner {
             app.ExportDiagnostic(Export,Failure);
             Result="已在本机保存诊断报告。";return;
         }
-        if(Kind=="restore"){
-            app.ManageShortcut=true;
+        if(Kind=="restore" || Kind=="residual"){
+            app.ResidualOnly=Kind=="residual";
+            app.ManageShortcut=!app.ResidualOnly;
             app.Run("restore");Result=app.Result;Failure="";return;
         }
         app.FollowInstalled=true;

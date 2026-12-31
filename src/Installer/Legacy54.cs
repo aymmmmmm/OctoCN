@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 internal sealed partial class Installer {
     const string V54="OctoCN-Community540", V557="OctoCN-Community557", V558="OctoCN-Community558", V559="OctoCN-Community559",V5510="OctoCN-Community5510",V5511="OctoCN-Community5511";
     bool Legacy54 {get{return storeDir==V54;}}
+    internal bool ResidualOnly;
     const string LegacyProfile="_forever_/WTF/OctoCN_Community50/zhCN.wtf";
     // A prior finish marker cannot prove the files are still gone after an
     // updater or a manual backup restore. Select only a unique matching transaction.
@@ -54,7 +55,7 @@ internal sealed partial class Installer {
         }finally{storeDir=oldStore;transaction=saved;}
     }
     void ReattachLegacy(){
-        if(Installed)return;
+        if(Installed){Need(!ResidualOnly,"活动记录已变化，请重新检查。");return;}
         string selected=null,id=null;
         foreach(var v in new[]{V54,V558,V559,V5510,V5511,Store}){
             var candidate=OrphanIn(v);
@@ -68,7 +69,10 @@ internal sealed partial class Installer {
         Need(!File.Exists(P(Pending)) && !File.Exists(P(State)),"旧版恢复记录冲突。");
         var plan=LoadPlan();
         var current=CascHash.Sha256File(P(Build));
-        if(current==plan.OrigFiles[Build] || current==plan.NewFiles[Build]){
+        using(var now=CascStoreReader.Header(Root))Need(now.UniqueBuildRow,"活动构建不唯一，保留旧记录。");
+        var owner=Owner(plan,P(Build),current);
+        Need(owner!=BuildOwner.Conflict,Foreign(Build));
+        if(owner==BuildOwner.Original || owner==BuildOwner.Chinese){
             using(var pins=new PinnedFiles())PreflightEnglish(plan,pins);
             if(Legacy54)Cache54(plan);
             CheckTargetFiles(plan);
@@ -78,12 +82,12 @@ internal sealed partial class Installer {
     }
     void CheckLegacy54(){
         if(!Installed){
-            if(OrphanIn(V54)!=null)RequireRestore("发现可核对的 5.4 残留分卷或索引，请先点「还原英文」清理旧事务。");
-            if(OrphanIn(V5511)!=null)RequireRestore("发现 5.5.11 残留，请先点「还原英文」核对旧记录。");
-            if(OrphanIn(V5510)!=null)RequireRestore("发现 5.5.10 残留，请先点「还原英文」核对旧记录。");
-            if(OrphanIn(V559)!=null)RequireRestore("发现 5.5.9 残留，请先点「还原英文」核对并清理旧事务。");
-            if(OrphanIn(Store)!=null)RequireRestore("发现 5.5.12 残留，请先点「还原英文」核对并清理旧事务。");
-            if(OrphanIn(V558)!=null)RequireRestore("发现 5.5.8 残留，请先点「还原英文」核对并清理旧事务。");
+            if(OrphanIn(V54)!=null)RequireRestore("发现可核对的 5.4 残留分卷或索引，请先点「核对残留」清理旧事务。");
+            if(OrphanIn(V5511)!=null)RequireRestore("发现 5.5.11 残留，请先点「核对残留」核对旧记录。");
+            if(OrphanIn(V5510)!=null)RequireRestore("发现 5.5.10 残留，请先点「核对残留」核对旧记录。");
+            if(OrphanIn(V559)!=null)RequireRestore("发现 5.5.9 残留，请先点「核对残留」核对并清理旧事务。");
+            if(OrphanIn(Store)!=null)RequireRestore("发现可核对的历史汉化残留，请先点「核对残留」检查旧事务。");
+            if(OrphanIn(V558)!=null)RequireRestore("发现 5.5.8 残留，请先点「核对残留」核对并清理旧事务。");
         }
         if(File.Exists(P(LegacyProfile)) || File.Exists(P("启动中文5.4.cmd")))
             riskNote+="发现旧版独立语言配置或启动入口，已保留。请使用新版「启动无限」。\r\n";
@@ -121,6 +125,7 @@ internal sealed partial class Installer {
             var layout=Layout(store);
             var extra=VolumeLayout.Extra(P("Data/data"),layout.Last);
             if(!foreign && extra.Count==0)return false;
+            Need(store.UniqueBuildRow,"活动构建不唯一，保留现有文件。");
             Need(store.Tags.IndexOf("zhCN text",StringComparison.OrdinalIgnoreCase)<0,"当前构建仍有中文标签，请先完成官方校验。");
             RejectReused54(store);
             VerifyEnglishCore(store);
@@ -129,18 +134,22 @@ internal sealed partial class Installer {
             var all=Directory.GetFiles(P("Data/data"),"*.idx");
             foreach(var file in all){
                 string name=Path.GetFileName(file),rel="Data/data/"+name;
+                if(extra.Count==0 && !IsIndex(rel))continue;
                 Need(IsIndex(rel),"未知索引，无法确认分卷归属。");
                 int bucket=Convert.ToInt32(name.Substring(0,2),16);
                 Need(bucket<16 && Convert.ToUInt32(name.Substring(2,8),16)<=store.ActiveIdxGenerations[bucket],
                     "磁盘有更高代索引，请先完成官方更新。");
+                bool selected=store.ActiveIdxRelPaths[bucket].Equals(rel,StringComparison.OrdinalIgnoreCase);
+                if(!selected && extra.Count==0)continue; // cache only, no archives leave
                 pins.Read(P(rel));
-                var bytes=File.ReadAllBytes(P(rel));
-                IndexV7.Validate(bytes,bucket,rel);
-                Inventory(bytes,referenced);
-                if(store.ActiveIdxRelPaths[bucket].Equals(rel,StringComparison.OrdinalIgnoreCase))
-                    Need(CascHash.BytesEqual(bytes,store.ActiveIdxBytes[bucket]),"活动索引发生变化。");
+                var bytes=extra.Count==0?File.ReadAllBytes(P(rel)):ReadReferences(rel,referenced);
+                if(selected)Need(CascHash.BytesEqual(bytes,store.ActiveIdxBytes[bucket]),"活动索引发生变化。");
             }
-            ValidateVolumes(referenced);
+            // Only the active original must still be readable. Older generations
+            // can reference obsolete files, but may never reference a moving volume.
+            var active=new Dictionary<int,long>();
+            foreach(var bytes in store.ActiveIdxBytes)Inventory(bytes,active);
+            ValidateVolumes(active);
             var moving=new Dictionary<string,string>();
             if(File.Exists(mem)){
                 byte[] data=File.ReadAllBytes(mem);
@@ -189,13 +198,17 @@ internal sealed partial class Installer {
                     string dest=P(target+kv.Key);
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));
                     Need(CascHash.Sha256File(P(kv.Key))==kv.Value,"待隔离文件变化。");
+                    if(IsVolume(kv.Key))CheckRetainedSet(null,pins);
                     File.Move(P(kv.Key),dest);moved.Add(kv.Key);
                     Need(CascHash.Sha256File(dest)==kv.Value,"隔离期间文件变化。");
                 }
                 Idle();CheckNoDownloads();
                 using(var after=new CascStoreReader(Root,false)){
                     Need(after.BuildKey==store.BuildKey,"隔离时构建变化。");
-                    CheckBaseIndexes(after,null,true);
+                    CheckBaseIndexes(after);
+                    Need(store.ActiveIdxGenerations.SequenceEqual(after.ActiveIdxGenerations) &&
+                        Enumerable.Range(0,16).All(i=>CascHash.BytesEqual(store.ActiveIdxBytes[i],after.ActiveIdxBytes[i])),
+                        "隔离前后选用索引不一致。");
                     VerifyEnglishCore(after);
                 }
             }catch{

@@ -59,9 +59,13 @@ internal sealed partial class Installer {
             WithoutArt("战网目录或索引不可用");
         }
     }
-    void PreserveArt(System.Collections.Generic.List<string> candidate){
-        if(replacement==null || !replacement.Healthy || (TextOnly && !artUnavailable))return;
-        var existing=replacement.Prior.EnglishChecks.Count>0?replacement.Prior.EnglishChecks:replacement.Prior.Checks;
+    bool ProtectArt {get{return replacement!=null && replacement.Healthy && (!TextOnly || artUnavailable);}}
+    void PreserveArt(System.Collections.Generic.List<string> candidate,bool native=false){
+        if(!ProtectArt)return;
+        var prior=replacement.Prior;
+        // In a dual install each original binding must survive in its own branch.
+        if(native && prior.EnglishChecks.Count==0)return;
+        var existing=native || prior.EnglishChecks.Count==0?prior.Checks:prior.EnglishChecks;
         if(existing.Count==0)return;
         var ids=new System.Collections.Generic.HashSet<string>(candidate.Where(s=>s.StartsWith("RESOURCE|texture|")).Select(s=>s.Split('|')[2]));
         if(existing.Any(s=>s.StartsWith("RESOURCE|texture|") && !ids.Contains(s.Split('|')[2])))

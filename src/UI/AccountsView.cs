@@ -122,7 +122,10 @@ internal sealed partial class View {
             case "edit":case "rename":Editing(s.Popup=="rename");break;
             case "drop":Ask("移除客户端","从列表移除「"+s.Store.Clients[s.ClientIndex].Title+"」？","保留游戏目录、汉化文件和本机账号。","yesDrop","移除");break;
             case "delete":Ask("删除账号","确认删除这个账号及已保存密码？","只影响当前客户端，删除后需要重新添加。","delete","删除");break;
-            case "restore":Ask("还原英文","退出游戏和启动器后还原，保留账号和校准。",s.Root,"yesRestore","还原英文");break;
+            case "restore":
+                if(s.Fresh && s.Residual)Ask("核对残留","核对后恢复可确认的旧事务，或隔离已确认的残留文件。",s.Root,"yesResidual","核对并恢复");
+                else Ask("还原英文","退出游戏和启动器后还原，保留账号和校准。",s.Root,"yesRestore","还原英文");
+                break;
             case "again":Ask("重新安装","按当前选项重新安装中文。请先退出游戏。",s.Root,"yesInstall","确认安装");break;
             case "quickOptIn":Ask("开启双击快捷登录？","仅对此客户端生效。双击将尝试提交一次。","有弹窗请自行处理。无法识别控件时改用辅助填写。","enableQuick","确认开启");break;
             case "quickWait":

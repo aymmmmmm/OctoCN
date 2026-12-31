@@ -91,6 +91,7 @@ internal sealed partial class Installer {
     }
     sealed class UpgradeState {
         public string Marker, Info,Key, OldDir;
+        public string Kept="";
         public readonly Dictionary<string,string> Indexes=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string,string> Retired=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
     }
@@ -121,9 +122,9 @@ internal sealed partial class Installer {
             Need(file.Exists && file.Length>=entry.Value,"索引引用缺失或不完整的分卷 "+file.Name+"。请先完成官方校验。");
         }
     }
-    void ValidateBeforeSwitch(TransactionPlan plan,string info,string cache){
+    void ValidateBeforeSwitch(TransactionPlan plan,string info,string cache,PinnedFiles retained=null){
         CheckGenerations(plan);
-        GuardRestoreIndexes(plan,true);
+        GuardRestoreIndexes(plan,true,retained);
         CacheGuard.CheckLocks(P("Data/data"));
         Need(CascHash.Sha256File(P(Build))==info,"构建指针已改变。");
         Need(File.Exists(P(Mem)) ? cache==CascHash.Sha256File(P(Mem)) : cache=="absent","索引缓存已改变。");
@@ -138,6 +139,13 @@ internal sealed partial class Installer {
         var activeVolumes=new Dictionary<int,long>();
         using(var current=new CascStoreReader(Root,false)){
             u.Key=current.BuildKey;
+            bool same=plan.SameIndex && current.BuildKey==plan.BaseKey;
+            if(same)using(var original=CascStoreReader.Header(P(BackupDir))){
+                Need(original.UniqueBuildRow && original.BuildKey==current.BuildKey &&
+                    original.Product.Length>0 && original.Product==current.Product &&
+                    LanguageBranch.Read(current.Tags)==plan.BaseLanguage,
+                    "同一构建的产品或语言不明确，保留旧记录。");
+            }
             if(Legacy54)Need(current.Tags.IndexOf("zhCN text",StringComparison.OrdinalIgnoreCase)<0,"仍在引用旧中文资源，已保留 5.4 记录。");
             Need(current.BuildKey!=plan.PatchKey && !plan.NewFiles.Keys.Any(p=>p.EndsWith("/"+current.BuildKey,StringComparison.OrdinalIgnoreCase)),
                 "元数据改变但仍在引用汉化构建。请先完成官方更新或校验，避免回退新版本。");
@@ -152,6 +160,8 @@ internal sealed partial class Installer {
                     if(plan.OrigFiles.TryGetValue(prior.Key,out original) && original==prior.Value)continue;
                     Need(hash!=prior.Value,"发现改名后仍在使用旧汉化内容的索引 "+rel+"。请完成官方校验。");
                 }
+                if(same)Need(plan.OrigFiles.ContainsKey(rel) && plan.OrigFiles[rel]==hash,
+                    "同一构建的活动索引已变化，无法确认原版归属。");
                 u.Indexes.Add(rel,hash);
                 Inventory(current.ActiveIdxBytes[i],activeVolumes);
             }
@@ -171,22 +181,34 @@ internal sealed partial class Installer {
                 u.Retired.Add(item.Key,item.Value);
             }
             // Do not detach an old transaction on the strength of metadata alone.
-            VerifyBaseline(current);
+            VerifyUpdatedBranch(current);
+            if(same){
+                Need(plan.Volumes.Count>0,"同一构建缺少原卷校验记录，已保留。");
+                CheckOriginalDigests(plan);
+            }
         }
         return u;
+    }
+    // Exiting an old installation checks the current official branch, independent of UI defaults.
+    void VerifyUpdatedBranch(CascStoreReader store){
+        Need(store.UniqueBuildRow,"活动构建不唯一，保留当前记录。");
+        var branch=LanguageBranch.Read(store.Tags);
+        Need(!Legacy54 || branch==Reference,"5.4 只能核对原版英文。");
+        if(branch==Reference && NativeLab)LanguageBranch.CheckSpeech(store.Tags);
+        VerifyBranchCore(store,branch);
     }
     void CheckCache(uint[] gen){
         if(!File.Exists(P(Mem)))return;
         byte[] bytes=File.ReadAllBytes(P(Mem));
+        if(!Installed && CacheGuard.Binding(bytes,Root)=="跨目录")RequireRestore("shmem 指向其他目录。请点「核对残留」检查缓存。");
         CacheGuard.Validate(bytes,Root);
-        Need(bytes.Length>=336 && BitConverter.ToUInt32(bytes,0)==5,"无法识别索引缓存，保留原文件。");
         for(int i=0;i<16;i++)Need(BitConverter.ToUInt32(bytes,272+i*4)==gen[i],
             "缓存与活动索引不一致，请先完成官方校验。");
     }
     VolumeLayout Layout(CascStoreReader store){
         return VolumeLayout.Inspect(store.ActiveIdxBytes,n=>P(VolPath(n)));
     }
-    VolumeLayout CheckBaseIndexes(CascStoreReader store,TransactionPlan generated=null,bool preparing=false){
+    VolumeLayout CheckBaseIndexes(CascStoreReader store,TransactionPlan generated=null,bool preparing=false,bool retiring=false,List<string> preview=null){
         if(generated==null)RejectReused54(store);
         else {
             // Marker-only buckets can be identical across releases. For a new
@@ -197,17 +219,36 @@ internal sealed partial class Installer {
                     CascHash.Sha256Hex(store.ActiveIdxBytes[i])==expected,"活动索引与本次安装记录不符。");
             }
         }
-        var verified=Layout(store);
-        if(preparing)for(int b=0;b<16;b++){
+        // Only the read-only caller receives observations. Never return a
+        // writable layout on that path, even when every marker is present.
+        VolumeLayout verified=null;
+        int last;
+        if(preview!=null){
+            Need(inspecting && preparing && generated==null && !retiring,"无效的只读检查。");
+            var gaps=VolumeLayout.ProbeOriginal(store.ActiveIdxBytes,n=>P(VolPath(n)),out last);
+            if(gaps.Count!=0)preview.Add(GapSummary(gaps)+"。已核对实体头和引用范围，写入兼容性未确认。");
+        }else{
+            verified=Layout(store);
+            last=verified.Last;
+        }
+        if(preparing || generated!=null)for(int b=0;b<16;b++){
             var data=store.ActiveIdxBytes[b];
             int len=BitConverter.ToInt32(data,32);
+            if(preview==null)Kmt.Check(data.Length,len,store.ActiveIdxRelPaths[b]);
+            if(!preparing)continue;
             Need(!Kmt.HasUpdates(data,len),store.ActiveIdxRelPaths[b]+" KMT 尾区含动态数据，已停止安装。");
-            Need(Kmt.Slots(data.Length,len)>0,store.ActiveIdxRelPaths[b]+" KMT 无新增分段头空间，不能安装中文。");
+            if(preview!=null && Kmt.Slots(data.Length,len)==0)
+                preview.Add("桶 "+b.ToString("x2")+" 无新增标记空间。");
+            if(preview==null)Need(Kmt.Slots(data.Length,len)>0,store.ActiveIdxRelPaths[b]+" KMT 无新增分段头空间，不能安装中文。");
         }
         if(preparing || generated!=null){
-            var extras=VolumeLayout.Extra(P("Data/data"),verified.Last);
+            var extras=VolumeLayout.Extra(P("Data/data"),last);
             if(preparing && replacement!=null)extras.RemoveAll(n=>Replaces(VolPath(n)));
-            if(preparing && inspecting && upgrade!=null)extras.RemoveAll(n=>upgrade.Retired.ContainsKey(VolPath(n)));
+            if(preparing && (inspecting || retiring) && upgrade!=null && extras.Count!=0){
+                RequireRetirable(extras,upgrade);
+                extras.Clear();
+            }
+            if(preparing && extras.Count!=0 && !Installed)RequireRestore("存在未纳入活动索引的分卷 "+String.Join("、",extras.Select(VolPath))+"。请点「核对残留」，不要手动删除。");
             Need(extras.Count==0,"存在未纳入活动索引的分卷 "+String.Join("、",extras.Select(VolPath))+"。请完成官方校验后重查，仍异常请导出诊断，不要自行删除分卷。");
         }
         CheckCache(store.ActiveIdxGenerations);
@@ -227,9 +268,45 @@ internal sealed partial class Installer {
         }
         return verified;
     }
+    // Retained generations need reliable references, not space for new records.
+    byte[] ReadReferences(string rel,Dictionary<int,long> ends,PinnedFiles pins=null){
+        Need(IsIndex(rel),"发现无法识别的索引，保留旧分卷。");
+        int b=Convert.ToInt32(Path.GetFileName(rel).Substring(0,2),16);
+        Need(b<16,"索引桶超出范围，无法排除分卷引用。");
+        string path=P(rel);
+        if(pins!=null)pins.Read(path);
+        var bytes=File.ReadAllBytes(path);
+        IndexV7.Validate(bytes,b,rel,false);
+        Need(!Kmt.HasUpdates(bytes,BitConverter.ToInt32(bytes,32)),"其它索引含有动态数据，无法排除引用，已保留分卷。"+rel);
+        Inventory(bytes,ends);
+        return bytes;
+    }
+    IEnumerable<string> DiskIndexes(){
+        return Directory.GetFiles(P("Data/data"),"*.idx").Select(file=>"Data/data/"+Path.GetFileName(file));
+    }
+    void CheckRetainedSet(TransactionPlan plan,PinnedFiles pins){
+        foreach(var rel in DiskIndexes()){
+            if(plan!=null && (plan.OrigFiles.ContainsKey(rel) || plan.NewFiles.ContainsKey(rel) || !IsIndex(rel)))continue;
+            Need(pins.Holds(P(rel)),"核对后索引集合已变化，停止操作："+rel);
+        }
+    }
+    // A removable archive must be unreferenced after the planned old indexes leave.
+    void RequireRetirable(List<int> extras,UpgradeState u){
+        foreach(int v in extras)Need(u.Retired.ContainsKey(VolPath(v)) && !File.Exists(P(u.OldDir+"retired/"+VolPath(v))),
+            "额外分卷 "+VolPath(v)+" 归属不明或隔离目标冲突，已保留。");
+        var ends=new Dictionary<int,long>();
+        foreach(string rel in DiskIndexes()){
+            string hash;
+            if(!u.Indexes.ContainsKey(rel) && u.Retired.TryGetValue(rel,out hash) &&
+               !File.Exists(P(u.OldDir+"retired/"+rel)) && CascHash.Sha256File(P(rel))==hash)continue;
+            ReadReferences(rel,ends);
+        }
+        foreach(int v in extras)Need(!ends.ContainsKey(v),"保留索引仍引用 "+VolPath(v)+"，已保留旧事务。");
+    }
     // Only a new installation needs to qualify for publication. Keep the
     // original recovery rules for existing transactions.
-    void GuardRestoreIndexes(TransactionPlan plan,bool preparing=false){
+    void GuardRestoreIndexes(TransactionPlan plan,bool preparing=false,PinnedFiles retained=null){
+        bool moving=plan.NewFiles.Keys.Any(IsVolume);
         var ends=new Dictionary<int,long>();
         var generations=new Dictionary<string,uint>(StringComparer.OrdinalIgnoreCase);
         foreach(string rel in plan.OrigFiles.Keys.Where(IsIndex)){
@@ -248,9 +325,7 @@ internal sealed partial class Installer {
             uint gen;
             Need(generations.TryGetValue(stem.Substring(0,2),out gen) && Convert.ToUInt32(stem.Substring(2),16)<gen,
                 "发现额外的新版索引 "+stem+"，请先完成启动器更新及校验。");
-            var bytes=File.ReadAllBytes(P(rel));
-            Inventory(bytes,ends);
-            Need(!Kmt.HasUpdates(bytes,BitConverter.ToInt32(bytes,32)),"其它索引含有动态数据，无法排除引用，已停止"+(preparing?"安装":"还原")+"。");
+            if(moving)ReadReferences(rel,ends,retained);
         }
         foreach(string path in plan.NewFiles.Keys.Where(IsVolume))
             Need(!ends.ContainsKey(int.Parse(Path.GetExtension(path).Substring(1))),"其它索引仍引用本次分卷，已停止"+(preparing?"安装":"还原")+"。");
@@ -280,29 +355,29 @@ internal sealed partial class Installer {
         using(var store=new CascStoreReader(Root,false)){
             foreach(string path in store.ActiveIdxRelPaths)active.Add(path);
         }
+        using(var retained=new PinnedFiles()){
         bool rescanned=false;
         int count=0;
         foreach(var kv in u.Retired.OrderBy(e=>IsIndex(e.Key)?0:1)){
-            if(active.Contains(kv.Key))continue;
+            if(active.Contains(kv.Key)){u.Kept+="\r\n仍在使用，保留 "+kv.Key;continue;}
             if(IsVolume(kv.Key)){
                 if(!rescanned){
                     // Scan what actually remains after index retirement. A failed
                     // move or existing quarantine file must retain its references.
                     Idle();CheckNoDownloads();
-                    foreach(string f in Directory.GetFiles(P("Data/data"),"*.idx")){
-                        string rel="Data/data/"+Path.GetFileName(f);
-                        Need(IsIndex(rel),"发现无法识别的索引，保留旧分卷。");
-                        var bytes=File.ReadAllBytes(P(rel));
-                        Inventory(bytes,referenced);
-                        Need(!Kmt.HasUpdates(bytes,BitConverter.ToInt32(bytes,32)),"索引存在动态更新，保留旧分卷。");
-                    }
+                    foreach(string rel in DiskIndexes())ReadReferences(rel,referenced,retained);
                     rescanned=true;
                 }
-                if(referenced.ContainsKey(int.Parse(Path.GetExtension(kv.Key).Substring(1))))continue;
+                if(referenced.ContainsKey(int.Parse(Path.GetExtension(kv.Key).Substring(1)))){
+                    u.Kept+="\r\n保留索引仍引用 "+kv.Key+"，未隔离。";continue;
+                }
             }
             string from=P(kv.Key),to=P(u.OldDir+"retired/"+kv.Key);
-            if(!File.Exists(from)||File.Exists(to)||CascHash.Sha256File(from)!=kv.Value)continue;
+            if(!File.Exists(from)||File.Exists(to)||CascHash.Sha256File(from)!=kv.Value){
+                u.Kept+="\r\n文件变化、缺失或隔离目标已存在，跳过 "+kv.Key;continue;
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(to));
+            if(IsVolume(kv.Key))CheckRetainedSet(null,retained);
             File.Move(from,to);
             try{
                 Need(CascHash.Sha256File(to)==kv.Value,"隔离旧文件期间被外部更新："+kv.Key);
@@ -313,12 +388,13 @@ internal sealed partial class Installer {
             count++;
         }
         return count;
+        }
     }
     string FinishUpgrade(){
         var u=upgrade;
         upgrade=null;
         if(u==null)return "";
-        try {return "\r\n已保留上一阶段记录，隔离旧文件 "+Retire(u)+"/"+u.Retired.Count+" 个。";}
+        try {return "\r\n已保留上一阶段记录，隔离旧文件 "+Retire(u)+"/"+u.Retired.Count+" 个。"+u.Kept;}
         catch(Exception e){return "\r\n旧文件清理未完成，已保留备份。"+e.Message;}
     }
     void DetachFromUpdatedBuild(TransactionPlan plan){
@@ -334,23 +410,24 @@ internal sealed partial class Installer {
         using(var live=new CascStoreReader(Root,false)){
             VerifySnapshot(live,u);
             CheckBaseIndexes(live);
-            VerifyBaseline(live);
+            if(plan.SameIndex && u.Key==plan.BaseKey)PinOriginal(live,pins,null,plan);
+            else VerifyUpdatedBranch(live);
         }
         count=Retire(u);
-        if(!Legacy54 && Partial && !HasPending){
+        if(!ResidualOnly && !Legacy54 && Partial && !HasPending){
             try{RemoveAddon();}catch(Exception e){warning=" 已保留提示插件。"+e.Message;}
         }
-        ClearStage(plan.NewFiles.Keys);
+        ClearStage(plan.NewFiles);
         Idle();CheckNoDownloads();
         using(var live=new CascStoreReader(Root,false)){
             VerifySnapshot(live,u);
             CheckBaseIndexes(live);
-            VerifyBaseline(live);
+            VerifyUpdatedBranch(live);
         }
         Need(CascHash.Sha256File(P(Journal))==u.Marker,"活动记录发生变化。");
-        if(u.Key==plan.BaseKey && ReadState()=="installed")warning+=RecordLoss(plan,"same key, metadata and indexes replaced");
+        if(u.Key==plan.BaseKey && ReadState()=="installed")warning+=RecordLoss(plan,"same key, official metadata changed");
         EndTransaction();
         }
-        Result="已保留当前官方构建及索引，未写回旧版本。隔离旧文件 "+count+"/"+u.Retired.Count+" 个。"+warning;
+        Result="已保留当前官方构建及索引，未写回旧版本。隔离旧文件 "+count+"/"+u.Retired.Count+" 个。"+u.Kept+warning;
     }
 }

@@ -24,7 +24,7 @@ internal sealed partial class Installer {
     static Dictionary<int,byte[]> EnglishKeys(byte[] root,HashSet<int> filter) {
         return BranchKeys(root,filter,LanguageBranch.English);
     }
-    static Dictionary<int,byte[]> BranchKeys(byte[] root,HashSet<int> filter,LanguageBranch branch) {
+    static Dictionary<int,byte[]> BranchKeys(byte[] root,HashSet<int> filter,LanguageBranch branch,HashSet<int> privateIds=null) {
         var map=new Dictionary<int,byte[]>();
         RootBuilder.Groups(root,(p,n,width)=>{
             uint mask=BitConverter.ToUInt32(root,p+4);
@@ -35,13 +35,18 @@ internal sealed partial class Installer {
                 if(delta<0 || (long)fid+delta+1>Int32.MaxValue)
                     throw new InvalidDataException("ROOT 文件编号顺序异常。");
                 fid=(int)((long)fid+1+delta);
-                if((filter==null || filter.Contains(fid)) && (mask==branch.RootBit || !map.ContainsKey(fid)))
+                if(privateIds!=null && root[p+16]==16 && filter!=null && !filter.Contains(fid))privateIds.Add(fid);
+                if((filter==null || filter.Contains(fid) || privateIds!=null && privateIds.Contains(fid)) &&
+                    (mask==branch.RootBit || !map.ContainsKey(fid)))
                     map[fid]=CascHash.Slice(root,p+17+4*n+16*j,16);
             }
         });
         return map;
     }
     static void ListResources(List<string> plan,DynamicMergePlan mp,NativePayloadData native) {
+#if DUAL_LOCALE || (TEST && OFFLINE_LAB)
+        plan.AddRange(mp.PreservedTables);
+#endif
         var ids=new HashSet<int>(native.Db2Tables.Select(t=>t.Fid));
         foreach(var pair in mp.ChangedDb2AndAssets.Concat(mp.SharedUi)) {
             var r=pair.Value;

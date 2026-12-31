@@ -236,15 +236,20 @@ internal sealed partial class Installer {
         string old=a.P("Data/data/0400000001.idx");
         // Inventory reads physical rows. One 30-byte marker is enough to retain a volume.
         var row=new byte[40+18+1];
+        row[0]=16;row[8]=7;row[10]=4;
         row[12]=4;row[13]=5;row[14]=9;row[15]=30;row[32]=18;row[54]=30;
+        BitConverter.GetBytes(CascHash.Lookup3Single(CascHash.Slice(row,8,16))).CopyTo(row,4);
         Action<int> publish=volume=>{
             long address=((long)volume<<30)+120;
             for(int k=53;k>=49;k--){row[k]=(byte)address;address>>=8;}
+            BitConverter.GetBytes(IndexV7.Rows(row,18,false)).CopyTo(row,36);
             File.WriteAllBytes(old,row);
         };
         publish(102);
         a.ValidateBeforeSwitch(plan,info,"absent");
-        publish(103);
+        row[8]=6;publish(102);
+        Reject(()=>a.GuardRestoreIndexes(plan,true),"unknown retained version");
+        row[8]=7;publish(103);
         Reject(()=>a.ValidateBeforeSwitch(plan,info,"absent"),"inactive index references new volume");
         Reject(()=>a.GuardRestoreIndexes(plan),"retain referenced new volume");
         row[58]=1;publish(102);

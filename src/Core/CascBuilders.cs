@@ -270,16 +270,21 @@ internal static partial class TvfsBuilder {
         int vl = (int)CascHash.ReadBE32(v, 24);
         int co = (int)CascHash.ReadBE32(v, 28);
         int cl = (int)CascHash.ReadBE32(v, 32);
+        if(po<38 || pl<0 || po>v.Length-pl || vo<0 || vl<0 || vo>v.Length-vl ||
+           co<0 || cl<0 || co>v.Length-cl)throw new InvalidDataException("TVFS 表范围越界。");
         int eo = po >= 46 ? (int)CascHash.ReadBE32(v, 38) : -1;
         int el = po >= 46 ? (int)CascHash.ReadBE32(v, 42) : 0;
-        int vw = WidthFor(vl);
+        if(po>=46 && (eo<0 || el<0 || eo>v.Length-el))throw new InvalidDataException("TVFS 规格表越界。");
+        int minRecord=33+(el>0?WidthFor(el):0);
         int cw = WidthFor(cl);
 
         Action<int, int, string> walk = null;
         walk = (int i, int end, string prefix) => {
+            System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
             while (i < end) {
                 if (v[i] == 0) { prefix += "/"; i++; continue; }
                 int n = v[i];
+                if(n+6>end-i)throw new InvalidDataException("TVFS 节点超出父目录。");
                 string name = prefix + Encoding.ASCII.GetString(v, i + 1, n);
                 i += 1 + n;
                 if (v[i] != 255) throw new InvalidDataException("TVFS 节点标记异常。");
@@ -287,21 +292,27 @@ internal static partial class TvfsBuilder {
                 i += 5;
                 if ((val & 0x80000000u) != 0) {
                     int subLen = (int)(val & 0x7fffffffu) - 4;
+                    if(subLen<0 || subLen>end-i)throw new InvalidDataException("TVFS 子目录边界异常。");
                     walk(i, i + subLen, name);
                     i += subLen;
                 } else {
+                    if((long)val+9+cw>vl)throw new InvalidDataException("TVFS 文件偏移越界。");
                     int p = vo + (int)val;
                     if (v[p] != 1) throw new InvalidDataException("不支持多段 TVFS 文件记录。");
-                    int c = co + ReadVarBE(v, p + 9, cw);
+                    int offset=ReadVarBE(v,p+9,cw);
+                    if(offset<0 || offset>cl-minRecord)throw new InvalidDataException("TVFS 内容偏移越界。");
+                    int c = co+offset;
                     onEntry(name, p, c, eo, el);
                 }
             }
         };
 
         int rootStart = po, rootEnd = po + pl;
-        if (v[rootStart] == 255) {
-            uint rval = CascHash.ReadBE32(v, rootStart + 1);
-            rootEnd = rootStart + 1 + (int)(rval & 0x7fffffffu);
+        if (pl>0 && v[rootStart] == 255) {
+            if(pl<5)throw new InvalidDataException("TVFS 根目录记录截断。");
+            int size=(int)(CascHash.ReadBE32(v,rootStart+1)&0x7fffffffu);
+            if(size<4 || size>pl-1)throw new InvalidDataException("TVFS 根目录边界异常。");
+            rootEnd = rootStart+1+size;
             rootStart += 5;
         }
         walk(rootStart, rootEnd, "");
@@ -909,6 +920,13 @@ internal sealed class OverlayArchiveWriter : IDisposable {
         }
     }
 
+    // Quota planning and archive output must split at exactly the same position.
+    internal static bool StartsVolume(long position,int size){
+        if(size<=0 || 480L+30+size>(1L<<30))
+            throw new InvalidDataException("单条资源长度无效或超过分卷容量。");
+        return position==0 || position+30L+size>=0x3ff00000L;
+    }
+
     public void Add(byte[] ekey16, byte[] blte) {
         string k9Hex = CascHash.Hex(CascHash.Slice(ekey16, 0, 9));
         if(Entries.ContainsKey(k9Hex)){
@@ -923,10 +941,12 @@ internal sealed class OverlayArchiveWriter : IDisposable {
                 throw new InvalidDataException("新资源与原版同前缀但内容不同，已停止。");
             return;
         }
-        written.Add(k9Hex,(byte[])ekey16.Clone());
-        if (currentStream == null || currentStream.Position + 30L + blte.Length >= 0x3ff00000L) {
+        if (StartsVolume(currentStream==null?0:currentStream.Position,blte.Length)) {
             StartNextVolume();
+            if(Entries.ContainsKey(k9Hex))
+                throw new InvalidDataException("新资源与新增分段头索引冲突，已停止。");
         }
+        written.Add(k9Hex,(byte[])ekey16.Clone());
         long addr = ((long)currentVol << 30) + currentStream.Position;
         byte[] hdr = CascHash.ArchiveHeader(ekey16, blte.Length, addr, 0);
         currentStream.Write(hdr, 0, 30);

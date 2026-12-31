@@ -6,7 +6,7 @@ using System.Reflection;
 using System.Collections.Generic;
 internal static class SyntheticPhase {
     internal static void Assert(bool ok,string message) { if(!ok) throw new Exception(message); }
-    internal static string Make(string mock,int phase) {
+    internal static string Make(string mock,int phase,bool sparse=false) {
         int crossFid=982459; byte[] customTextureRaw=new byte[244];
         Encoding.ASCII.GetBytes("WDC5").CopyTo(customTextureRaw,0);
         customTextureRaw[168]=1;customTextureRaw[200]=1;customTextureRaw[132]=(byte)phase;
@@ -15,7 +15,9 @@ internal static class SyntheticPhase {
         File.WriteAllText(Path.Combine(mock,"_forever_/Wow.exe"),"fixture");
 
         Directory.CreateDirectory(Path.Combine(mock,"Data","data"));
-        var store = new OverlayArchiveWriter(mock,90+phase*4);
+        int last=sparse?89:90+phase*4;
+        var seed=CascHash.FromHex("d33c856b2c49ce1d9579879ed1000005");
+        var store = new OverlayArchiveWriter(mock,new VolumeLayout(seed,last));
         byte[] crossCk, crossEk;
         byte[] crossBlte = BlteCodec.Encode(customTextureRaw, out crossCk, out crossEk);
         store.Add(crossEk, crossBlte);
@@ -77,7 +79,7 @@ internal static class SyntheticPhase {
         var rowsByB = new List<byte[]>[16];
         for (int i = 0; i < 16; i++) rowsByB[i] = new List<byte[]>();
         // Independent dense base geometry. Even a marker-only volume is referenced.
-        for(int v=0;v<91+phase*4;v++){
+        for(int v=0;v<=last;v++){
             var block=new byte[480];
             for(int slot=0;slot<16;slot++){
                 var key=CascHash.FromHex("d33c856b2c49ce1d9579879ed1000005");
@@ -92,6 +94,18 @@ internal static class SyntheticPhase {
             string vp=Path.Combine(mock,"Data/data/data."+v.ToString("D3"));
             if(!File.Exists(vp) || !File.ReadAllBytes(vp).Take(480).SequenceEqual(block) || v%4==0 && new FileInfo(vp).Length>480)
                 File.WriteAllBytes(vp,block);
+        }
+        // Six generations stop at the old boundary. The older copies reach
+        // the physical end. Every partially indexed file has a real BLTE row.
+        var missing=new[]{4,5,6,11,12,15};
+        if(sparse)for(int v=91;v<=102;v++){
+            using(var next=new OverlayArchiveWriter(mock,v-1)){
+                byte[] blob,ck,ek;int salt=0;
+                do{blob=BlteCodec.Encode(Encoding.UTF8.GetBytes("测试卷 "+v+" "+salt++),out ck,out ek);}
+                while(missing.Contains(CascHash.Bucket(ek)));
+                next.Add(ek,blob);next.Finish();
+                foreach(var e in next.Entries)store.Entries.Add(e.Key,e.Value);
+            }
         }
         foreach (var item in store.Entries.Values) {
             int b = item.Item3 == 30 ? (int)((item.Item2 & 0x3fffffffL) / 30L) : CascHash.Bucket(item.Item1);
@@ -116,7 +130,20 @@ internal static class SyntheticPhase {
             }
             Buffer.BlockCopy(BitConverter.GetBytes(rowsByB[b].Count * 18), 0, idx, 32, 4);
             Buffer.BlockCopy(BitConverter.GetBytes(h), 0, idx, 36, 4);
-            File.WriteAllBytes(Path.Combine(mock, "Data", "data", b.ToString("x2") + (phase*4).ToString("x8")+".idx"), idx);
+            string stem=Path.Combine(mock,"Data","data",b.ToString("x2"));
+            if(sparse && missing.Contains(b)){
+                File.WriteAllBytes(stem+"00000000.idx",idx);
+                Array.Clear(idx,40,idx.Length-40);pos=40;
+                foreach(var row in rowsByB[b]){
+                    long address=0;
+                    for(int j=9;j<14;j++)address=(address<<8)|row[j];
+                    if((address>>30)>90)continue;
+                    row.CopyTo(idx,pos);pos+=18;
+                }
+                BitConverter.GetBytes(pos-40).CopyTo(idx,32);
+                BitConverter.GetBytes(IndexV7.Rows(idx,pos-40,false)).CopyTo(idx,36);
+            }
+            File.WriteAllBytes(stem+(sparse?1:phase*4).ToString("x8")+".idx",idx);
         }
 
         string cfgContent = "# Build Configuration\nroot = " + CascHash.Hex(rootCk) + " " + CascHash.Hex(rootEk) + "\n" +

@@ -40,7 +40,14 @@ def check_layout(pin):
                    Installer/Difference Installer/Guard557 Installer/Install Installer/Ownership
                    Installer/Updates Localization/DualLocale Localization/LocaleOptions UI/Desktop UI/TaskRunner"""
         check(set(compat)=={'src/'+x+'.cs' for x in allowed.split()},'Unexpected installer compatibility scope')
-        expected={**base['5.7.0'],**delta,**review['inputs'],**compat}
+        casc=json.loads((FIXTURES/'casc570.json').read_bytes())
+        scope='''Core/CascBuilders Core/CascEngine Core/NativeAssets Core/NativeProjection Core/NativeTables
+                 Core/Resources Installer/Diagnostics Installer/Guard557 Installer/Install Installer/Legacy54
+                 Installer/Ownership Installer/SwitchJournal Installer/Updates Installer/Workflow
+                 Localization/DualLocale Localization/LocaleOptions UI/AccountsView UI/Desktop UI/Pages
+                 UI/Session UI/TaskRunner'''
+        check(set(casc)=={'src/'+x+'.cs' for x in scope.split()},'Unexpected CASC compatibility scope')
+        expected={**base['5.7.0'],**delta,**review['inputs'],**compat,**casc}
         diff=set(files).symmetric_difference(expected)
         diff.update(path for path,p in files.items() if sha(p)!=expected.get(path))
         check(not diff,'Drift from reviewed 5.7.0 inputs: '+str(sorted(diff)))
@@ -55,7 +62,8 @@ def check_layout(pin):
         ast.parse(path.read_text(encoding='utf8'),str(path))
     for folder,names in [(CS_TESTS,['LabAccounts570','LabQuickLogin','LabCommandFixture','LabContract','LabFaults',
             'LabForever567','LabLogin','LabOfficial566','LabReuse','LabStandalone','LabText570',
-            'LabUnified','R2Cases','R3Cases','SyntheticPhase']),
+            'LabUnified','R2Cases','R3Cases','SyntheticPhase','PhaseDriver','PhaseQuota',
+            'PhaseHistory','PhaseStorage','PhaseContent','PhaseRecovery']),
             (LUA_TESTS,['test556','test560','test570','locale_model','lab_matrix','Dictionary565','host_cases','Host141'])]:
         for name in names:
             check((folder/(name+('.cs' if folder==CS_TESTS else '.lua'))).is_file(),'Missing test '+name)

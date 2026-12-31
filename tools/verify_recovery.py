@@ -14,3 +14,12 @@ for label in ('R2Cases','R3Cases','LabFaults'):
         else:
             check('OK ' in record['result'],'interruption cases')
         print(label,record['result'])
+
+with stage('casc-phases') as (tmp,record):
+    cases = ['PhaseStorage','PhaseHistory','PhaseQuota','PhaseContent','PhaseRecovery']
+    driver = build(tmp,record,CS_TESTS/'PhaseDriver.cs',entry='PhaseDriver',dual_test=True,
+                   additional=[CS_TESTS/(name+'.cs') for name in ['SyntheticPhase',*cases]])
+    record['result'] = run(tmp,[driver]).strip()
+    for name in cases:
+        check('PASS '+name in record['result'],'missing '+name)
+    print(record['result'])

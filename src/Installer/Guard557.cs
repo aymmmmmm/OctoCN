@@ -198,7 +198,7 @@ internal sealed partial class Installer {
         var ends=new Dictionary<int,long>();
         foreach(string rel in plan.OrigFiles.Keys.Where(IsIndex)){
             var bytes=File.ReadAllBytes(P(BackupDir+rel));
-            IndexV7.Validate(bytes,Convert.ToInt32(Path.GetFileName(rel).Substring(0,2),16),rel);
+            IndexV7.Validate(bytes,Convert.ToInt32(Path.GetFileName(rel).Substring(0,2),16),rel,false);
             Inventory(bytes,ends);
         }
         Need(ends.Count>0 && ends.Count==plan.Volumes.Count && ends.Keys.All(v=>plan.Volumes.ContainsKey(VolPath(v))),
