@@ -47,7 +47,12 @@ def check_layout(pin):
                  Localization/DualLocale Localization/LocaleOptions UI/AccountsView UI/Desktop UI/Pages
                  UI/Session UI/TaskRunner'''
         check(set(casc)=={'src/'+x+'.cs' for x in scope.split()},'Unexpected CASC compatibility scope')
-        expected={**base['5.7.0'],**delta,**review['inputs'],**compat,**casc}
+        release=json.loads((FIXTURES/'release571.json').read_bytes())
+        version_files="""Installer/Difference Installer/Install Installer/Ownership Launcher/Launch
+                         Localization/Language UI/Desktop UI/Draw UI/Window"""
+        check(set(release)=={'src/'+x+'.cs' for x in version_files.split()} | {'src/app.manifest'},
+              'Unexpected 5.7.1 version scope')
+        expected={**base['5.7.0'],**delta,**review['inputs'],**compat,**casc,**release}
         diff=set(files).symmetric_difference(expected)
         diff.update(path for path,p in files.items() if sha(p)!=expected.get(path))
         check(not diff,'Drift from reviewed 5.7.0 inputs: '+str(sorted(diff)))

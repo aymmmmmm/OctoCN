@@ -99,12 +99,12 @@ internal sealed partial class Installer {
         return b.Code+"/"+Reference.Code+"/"+t.Code;
     }
     internal static string OutputId(string payload,string rules,string code,LanguageBranch b,LanguageBranch t){
-        return "5.7.0/"+Scope(b,t)+"/"+CascHash.Hex(HashText(payload+"/"+rules+"/"+code));
+        return "5.7.1/"+Scope(b,t)+"/"+CascHash.Hex(HashText(payload+"/"+rules+"/"+code));
     }
     string ReleaseId { get{return OutputId(Map.PayloadSha256,Map.RulesHash,Map.CodeHash,official,target);} }
     string LocaleRow { get{return "LOCALE|"+official.Code+"|"+Reference.Code+"|"+target.Code;} }
     void ValidateLanguages(TransactionPlan plan){
-        bool expectPair=plan.Release!=null && Regex.IsMatch(plan.Release,@"^5\.(6\.[1-7]|7\.0)/") &&
+        bool expectPair=plan.Release!=null && Regex.IsMatch(plan.Release,@"^5\.(6\.[1-7]|7\.[01])/") &&
             plan.OutputLanguage==LanguageBranch.Chinese;
         if(expectPair && (plan.PatchKey!=null || plan.NewFiles.Count>0 || plan.PairSeal!=null)){
             Need(plan.EnglishChecks.Count>0 && plan.PairSeal=="PAIR|"+plan.EnglishChecks.Count+"|"+
@@ -115,7 +115,7 @@ internal sealed partial class Installer {
             return;
         }
         Need(plan.ExplicitLocale && plan.Release.Substring(5).StartsWith("/"+Scope(plan.BaseLanguage,plan.OutputLanguage)+"/",StringComparison.Ordinal) &&
-             Regex.IsMatch(plan.Release,@"^5\.(6\.[0-7]|7\.0)/(enUS|zhCN)/enUS/(enUS|zhCN)/[a-f0-9]{64}\z"),"安装记录的构建语言或发布标识不完整。");
+             Regex.IsMatch(plan.Release,@"^5\.(6\.[0-7]|7\.[01])/(enUS|zhCN)/enUS/(enUS|zhCN)/[a-f0-9]{64}\z"),"安装记录的构建语言或发布标识不完整。");
         if(plan.BaseLanguage!=Reference || plan.OutputLanguage!=Reference){
 #if TEST && OFFLINE_LAB
             AssertLabFixture();

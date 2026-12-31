@@ -326,16 +326,16 @@ internal sealed partial class Installer {
         a.ValidateLanguages(p);count++;
         a.ChooseAutomatically(EntryMode.Fresh,true);
         CheckResult(a.DualSelected && !a.FollowInstalled && a.Requested==EntryMode.Fresh,"automatic");
-        foreach(var version in new[]{"5.6.2","5.6.3","5.6.4","5.6.5","5.6.6","5.6.7"}){
+        foreach(var version in new[]{"5.6.2","5.6.3","5.6.4","5.6.5","5.6.6","5.6.7","5.7.0"}){
             p.Release=version+"/enUS/enUS/zhCN/"+new string('a',64);
             a.ValidateLanguages(p);
             CheckResult(p.Release!=OutputId(Map.PayloadSha256,Map.RulesHash,Map.CodeHash,Reference,LanguageBranch.Chinese),"old host requires upgrade");
         }
         p.Release=OutputId(Map.PayloadSha256,Map.RulesHash,Map.CodeHash,Reference,LanguageBranch.Chinese);
-        a.ValidateLanguages(p);CheckResult(p.Release.StartsWith("5.7.0/"),"current version");
-        p.Release=p.Release.Replace("5.7.0/","5.7.1/");
+        a.ValidateLanguages(p);CheckResult(p.Release.StartsWith("5.7.1/"),"current version");
+        p.Release=p.Release.Replace("5.7.1/","5.7.2/");
         Reject(()=>a.ValidateLanguages(p),"future version");
-        p.Release=p.Release.Replace("5.7.1/","5.7.0/");
+        p.Release=p.Release.Replace("5.7.2/","5.7.1/");
         a.SelectDual(false);
         p.EnglishChecks.Add(row);
         Reject(()=>a.ValidateLanguages(p),"duplicated");

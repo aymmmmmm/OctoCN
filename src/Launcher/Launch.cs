@@ -65,7 +65,7 @@ internal sealed partial class Installer {
             try{
                 link=type.InvokeMember("CreateShortcut",BindingFlags.InvokeMethod,null,shell,new object[]{file});
                 var attrs=new Dictionary<string,string>{{"TargetPath",program},{"WorkingDirectory",Path.GetDirectoryName(program)},
-                    {"Arguments","--play \""+root+"\""},{"Description","OctoCN 5.7.0 启动无限"}};
+                    {"Arguments","--play \""+root+"\""},{"Description","OctoCN 5.7.1 启动无限"}};
                 foreach(var p in attrs)link.GetType().InvokeMember(p.Key,BindingFlags.SetProperty,null,link,new object[]{p.Value});
                 link.GetType().InvokeMember("Save",BindingFlags.InvokeMethod,null,link,null);
             }finally{
@@ -102,8 +102,8 @@ internal sealed partial class Installer {
         finally{
             watch.Stop();
             try{
-                var status="OctoCN-5.7.0\n";
-                string file=Store+"/last-launch-570.txt";
+                var status="OctoCN-5.7.1\n";
+                string file=Store+"/last-launch-571.txt";
                 if(Installed && (!File.Exists(P(file)) || (new FileInfo(P(file)).Length<1024 && File.ReadAllText(P(file)).StartsWith(status,StringComparison.Ordinal))))
                     Atomic(file,Encoding.UTF8.GetBytes(status+DateTime.UtcNow.ToString("o")+" stage="+launchStage+
                         " reason="+launchReason+" pid="+host.Pid+" preference="+preference+" preferenceMs="+preferenceMs+

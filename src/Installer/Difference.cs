@@ -17,7 +17,7 @@ internal sealed partial class Installer {
     }
     string WriteDifferenceReport(CascStoreReader store,DynamicMergePlan mp,NativePayloadData data,int mapped,int quotaSkipped){
         var report=new StringBuilder();
-        report.AppendLine("OctoCN 5.7.0 实验版资源差异");
+        report.AppendLine("OctoCN 5.7.1 实验版资源差异");
         report.AppendLine("原版 "+official.Code+"，翻译参考 "+Reference.Code+"，目标 "+target.Code);
         report.AppendLine("当前版本 "+store.Version+"  "+store.BuildKey);
         report.AppendLine("基准为安装包参考数据。若有上次成功安装记录，另列英文分支文件变化。");

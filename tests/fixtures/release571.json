@@ -1,0 +1,11 @@
+{
+  "src/Installer/Difference.cs": "dd71b7d65538bbb055456935ffdaebeac76c21c67fb524c729ae955e03b5ed6e",
+  "src/Installer/Install.cs": "47df55854c40187dc03400c49307677f03c5833a58da0d31340786e95fd48e57",
+  "src/Installer/Ownership.cs": "306907523024e23f032fd40616cb158da28ff578534a6e533aa08efda8503e39",
+  "src/Launcher/Launch.cs": "bc27c0156f406b4020b0a7988c328f1a16f8acaa1cd840a48c5bb5544d8183be",
+  "src/Localization/Language.cs": "4ce3848e1aed0a3d66ededd0433b4cd9143886b88df923fa05acad1610b40b1b",
+  "src/UI/Desktop.cs": "404a9365778e8ad22c82293e4f2318d5078d5d11d54b27597c1b81d2a4630cdb",
+  "src/UI/Draw.cs": "12a43bf785e322f5ceb20dfce71d04fd8e8bfaf3ca9e2dd952b1e4bdd6f0b481",
+  "src/UI/Window.cs": "b2b9262ab860ae25e9c61d6e864c759ce9d9ad3c213a41f7a5a73bc4bac0d794",
+  "src/app.manifest": "6113dd8f329fa3aa8d48fbfbf5fa66b584dfc882ede24ec4120779da4629a21b"
+}

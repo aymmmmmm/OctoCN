@@ -26,14 +26,14 @@ with zipfile.ZipFile(out/release['zip']) as z:
     guide=DOCS/'guide'/'OctoCN-玩家图文指南.html'
     check(z.read(guide.name)==guide.read_bytes(),'illustrated guide')
     check(z.read('SHA256.txt').decode().split()==[release['exe_sha256'],Path(release['zip']).with_suffix('.exe').name],'included checksum')
-    check(z.read('使用说明-5.7.0.txt')==(DOCS/'使用说明-5.7.0.txt').read_bytes(),'notes')
+    check(z.read('使用说明-5.7.1.txt')==(DOCS/'使用说明-5.7.1.txt').read_bytes(),'notes')
 def latest(label):
     return next(x for p in sorted(out.glob('run-'+label+'-*.json'),key=lambda f:f.stat().st_mtime,reverse=True)
             if (x:=json.loads(p.read_bytes()))['passed'] and x['cleaned'])
 text_run=latest('text')
 books=latest('accounts')
 recovery={}
-for case in ('R2Cases','R3Cases','LabFaults'):
+for case in ('R2Cases','R3Cases','LabFaults','casc-phases'):
     rec=latest(case)
     check(rec['code']==release['code'] and rec['rule_hash']==release['rule_hash'],'recovery build mismatch')
     recovery[case]=rec['result']
@@ -43,10 +43,10 @@ check(books['570']==books['567']==release['code'] and books['store567']==previou
       and books['result']==['567 seed','570 edit','567 read','570 read'],'round trip')
 check(hashlib.sha256(blob[release['stub']:]).hexdigest()==previous['payload_sha256'] and
       release['rule_hash']==json.loads((FIXTURES/'localization570.json').read_bytes())['rule_hash'] and release['alias_sizes']==previous['alias_sizes'],'resource mismatch')
-check(release['contracts']=='PASS 101' and release['gui_runs']==0,'release verification')
+check(release['contracts']=='PASS 103' and release['gui_runs']==0,'release verification')
 for k,v in release['code'].items():check(sha(code[k])==v,k)
 changed=sorted(n for n in release['code'] if release['code'][n]!=previous['code'].get(n))
-check(set(changed)==set('Launch.cs Window.cs Language.cs Install.cs Schema.cs Difference.cs Ownership.cs PlayEntry.cs LoginWindow.cs LoginTarget.cs Profiles.cs LoginStore.cs AccountsView.cs Draw.cs Hub.cs Guide.cs Pages.cs Session.cs Input.cs TaskRunner.cs Desktop.cs QuickLogin.cs QuickTarget.cs CascBuilders.cs CascEngine.cs Diagnostics.cs DualLocale.cs Guard557.cs LocaleOptions.cs NativeTables.cs Updates.cs'.split()),'unexpected change')
+check(set(changed)==set('Launch.cs Window.cs Language.cs Install.cs Schema.cs Difference.cs Ownership.cs PlayEntry.cs LoginWindow.cs LoginTarget.cs Profiles.cs LoginStore.cs AccountsView.cs Draw.cs Hub.cs Guide.cs Pages.cs Session.cs Input.cs TaskRunner.cs Desktop.cs QuickLogin.cs QuickTarget.cs CascBuilders.cs CascEngine.cs Diagnostics.cs DualLocale.cs Guard557.cs LocaleOptions.cs NativeTables.cs Updates.cs NativeAssets.cs NativeProjection.cs Resources.cs Legacy54.cs SwitchJournal.cs Workflow.cs'.split()),'unexpected change')
 adapter=code['QuickTarget.cs'].read_text('utf8')
 check(adapter.count('SetForegroundWindow')==2 and
       'if(!activated && foreground==owner && request.Active)' in adapter and
@@ -96,7 +96,7 @@ for label,driver,entry in [('forever','LabForever567.cs','Installer'),('login','
                 shutil.copyfile(tmp/(image+'.png'),out/(image+'.png'))
         results[label]=m['result'].splitlines()
         print(label,results[label][-1],flush=True)
-        if label=='forever':check(results[label][-1]=='TOTAL 188','preference and launch')
+        if label=='forever':check(results[label][-1]=='TOTAL 193','preference and launch')
         if label=='login':check(results[label][-1]=='TOTAL 75','login')
         if label=='quick':check(results[label][-1]=='TOTAL 37','quick login')
         if label=='unified':check(results[label][-1].startswith('TOTAL ') and int(results[label][-1].split()[-1])>4000,'unified coverage')

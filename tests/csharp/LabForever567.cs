@@ -112,10 +112,10 @@ internal sealed partial class Installer {
         Directory.CreateDirectory(folder);
         string[] text=File.ReadAllLines("pair.txt");
         string planName=Path.Combine(folder,"plan.txt");
-        foreach(string label in new[]{"current566","next567","current570","second-launch","alternate","missing-helper","updated-helper","busy",
+        foreach(string label in new[]{"current566","next567","current570","current571","second-launch","alternate","missing-helper","updated-helper","busy",
             "running","refused","timeout","no-client","no-start","blocked","malformed","missing-file",
             "uninstalled","pending","download","changed-build","bad-pair","english-only","process-first","process-reopen","process-refuse"}){
-            string change=label=="current570"?"5.7.0/":label=="next567"?"5.6.7/":"5.6.6/";
+            string change=label=="current571"?"5.7.1/":label=="current570"?"5.7.0/":label=="next567"?"5.6.7/":"5.6.6/";
             var host=new Mock567{Folder=root,Kind=label,Config=cfg};
             string helper=app.P("_piece/svptr-install.exe"),second=app.P("_forever_/svptr-install.exe");
             foreach(string f in new[]{helper,second,app.P(app.State),app.P(app.Pending),app.P("Data/data/data.010.part")})
@@ -138,7 +138,7 @@ internal sealed partial class Installer {
             Need(selectedGame ? app.GamePid>0 && app.GamePid==host.Pid : app.GamePid==0,
                  "only the selected game can be targeted: "+label);
             string note=app.Result+" "+app.launchStage+" "+app.launchReason+" "+app.preference;
-            bool success=new[]{"current566","next567","current570","alternate","second-launch","process-first","process-reopen"}.Contains(label);
+            bool success=new[]{"current566","next567","current570","current571","alternate","second-launch","process-first","process-reopen"}.Contains(label);
             bool unavailable=new[]{"blocked","malformed","missing-file"}.Contains(label);
             bool fallback=new[]{"missing-helper","updated-helper","refused","process-refuse","uninstalled","download","changed-build","bad-pair","english-only"}.Contains(label);
             bool requested=success||unavailable||new[]{"refused","process-refuse","timeout","no-client","no-start"}.Contains(label);
@@ -146,7 +146,7 @@ internal sealed partial class Installer {
             if(success){
                 Assert567(app.Started && host.Pid==701 && app.preference=="wrote-zhCN" && !app.LanguageNotice,label+" status "+note);
                 Assert567(File.ReadAllText(cfg)==ChineseConfig+"SET gxWindow \"0\"\r\n",label+" client preferences");
-                Assert567(File.ReadAllText(app.P(Store+"/last-launch-570.txt")).Contains("runtimeLocale=unverified"),"distinguish runtime");
+                Assert567(File.ReadAllText(app.P(Store+"/last-launch-571.txt")).Contains("runtimeLocale=unverified"),"distinguish runtime");
             }else if(unavailable){
                 Assert567(app.Started && app.LanguageNotice && host.Pid==701 && host.OpenCount==0,label+" language failure");
                 Assert567(label=="missing-file"?!File.Exists(cfg):File.ReadAllText(cfg)==(label=="blocked"?EnglishConfig:"SET textLocale x"),label+" keep original");

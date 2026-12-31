@@ -1,23 +1,23 @@
-# OctoCN 5.7.0
+# OctoCN 5.7.1
 
 [简体中文](README.md) · **English**
 
 OctoCN adds Simplified Chinese text to OctoWoW Forever. You can manage accounts and launch the game from the same desktop app. Installing the localization leaves the game closed until you choose to start it.
 
-## 5.7.0 Localization Preview 3
+## 5.7.1 Localization Preview
 
-**[Download the Windows x64 preview (ZIP, 20.1 MiB)](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.3/OctoCN-5.7.0-Localization-Preview.3-x64.zip)** · [ZIP checksum](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.0-preview.3/OctoCN-5.7.0-Localization-Preview.3-x64.zip.sha256) · [Release notes](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.0-preview.3)
+**[Download 5.7.1 for Windows x64 (ZIP, 20.1 MiB)](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.1/OctoCN-5.7.1-x64.zip)** · [ZIP checksum](https://github.com/aymmmmmm/OctoCN/releases/download/v5.7.1/OctoCN-5.7.1-x64.zip.sha256) · [Release notes](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.1)
 
-ZIP SHA-256　`4028a52bb716874a9e080baa4878eef3e9b53099bb630c770023b981f1882165`
+ZIP SHA-256　`d253446d4f106e7c99759b3390411c246312978154ec3fcab3b49228559da11a`
 
-For OctoWoW Forever 1.60.1.70938 prod20. Preview 3 improves installer compatibility with older records, optional artwork and changes to sign-in labels. It also checks for index and staging folder conflicts earlier.
+For OctoWoW Forever 1.60.1.70938 prod20. Version 5.7.1 checks whether the original files are readable separately from whether the indexes have room for new entries. When space is tight, core translations and installed artwork take priority. After an official update, recovery checks the current build before moving any files.
 
-**Install or upgrade**　Keep your original installer and restore backups. Close the game and official launcher, extract the ZIP and run the new EXE. Look for “5.7.0 汉化预览版 3” in the window title.
+**Install or upgrade**　Keep your original installer and restore backups. Close the game and official launcher, extract the ZIP and run `OctoCN-5.7.1-x64.exe`. Look for “5.7.1 汉化预览版” in the window title.
 
 - For a first install, select your client folder under **汉化管理** (Localization) and click **安装中文** (Install Chinese).
-- If you use Preview 2 or an earlier version, select each existing client folder in turn. Under **汉化管理**, click **检查文件** (Check files), then **升级中文** (Upgrade Chinese) when prompted. Replacing the EXE alone leaves the in-game text unchanged.
+- Upgrading from 5.7.0, including Preview 3, requires no uninstall. Select each existing client folder under **汉化管理**, click **检查文件** (Check files), then follow the prompt to upgrade or update the localization. Replacing the EXE alone leaves installed resources unchanged.
 
-> **If installation fails**　Before switching clients or closing the app, select **操作详情 → 导出诊断** (Operation details → Export diagnostics). The local report separates the failure from the file status at export. If you see `data.091 10/16`, the index references only 10 of 16 segment headers. This alone cannot tell you whether the volume file is missing. The installer still requires `16/16`. Keep all volume files in place.
+> **If installation fails**, select **操作详情 → 导出诊断** (Operation details → Export diagnostics) before switching clients or closing the window. A message such as `data.091 10/16` means the index references 10 of 16 segment headers. The file may still be present. Some read-only checks can continue, but writing still requires `16/16`. Keep the volumes, indexes and cache intact.
 
 Offline checks passed. Live testing on Windows is pending. This build includes the 58 quest text revisions and Chinese titles for 154 NPCs from [Preview 2](https://github.com/aymmmmmm/OctoCN/releases/tag/v5.7.0-preview.2).
 
@@ -34,7 +34,7 @@ The desktop app uses Chinese labels. Match the labels below to the controls on s
 | Situation | What to do |
 |---|---|
 | First installation | Let the official update finish. Close the game and launcher. Select the local folder containing both `Data` and `_forever_`. The full path must be at most 112 characters. Open **汉化管理** (Localization) and click **安装中文** (Install Chinese). |
-| Already using 5.6.6 or 5.6.7 with both language branches | Try launching with the 5.7.0 app. To update the desktop shortcut, close the game and launcher, then upgrade under **汉化管理**. |
+| Already using 5.6.6 or 5.6.7 with both language branches | Try launching with the 5.7.1 app. To update the desktop shortcut, close the game and launcher, then upgrade under **汉化管理**. |
 | The game updated or Chinese text looks wrong | Click **检查文件** (Check files) and follow the repair or update prompt. Keep your restore backups. |
 | Return to English | Close the game and launcher, select the same client folder, and click **还原英文** (Restore English) under **汉化管理**. |
 
@@ -45,7 +45,7 @@ OctoCN keeps existing Chinese fonts by default. It can use matching Chinese maps
 ## Sign-in and accounts
 
 - Choose **手动登录** (Manual sign-in) to play without adding an account or calibrating the form. The desktop app also supports account groups, search, pinning and drag-to-reorder.
-- **在本机加密保存密码** saves a password locally in encrypted form for the current Windows user and client folder. With saving off, a newly entered password lasts for this session only. Versions 5.6.6, 5.6.7 and 5.7.0 share the same account records. Changes to those records affect all three versions.
+- **在本机加密保存密码** saves a password locally in encrypted form for the current Windows user and client folder. With saving off, a newly entered password lasts for this session only. Versions 5.6.6, 5.6.7, 5.7.0 and 5.7.1 share the same account records. Changes to those records affect all of these versions.
 - **Preview only** — Enable **双击快捷登录** in Settings for each client folder, then double-click an account row. A normal launch never submits a login. Handle age notices and verification prompts yourself.
 - With one game instance in the selected folder and a password available, the app attempts one submission only if it can identify the account field, protected password field and sign-in button on the foreground login page. It stops if another account is present or the target changes. Custom-drawn forms may require assisted or manual sign-in.
 - To use assisted entry, calibrate each field first. Confirm the account field with **F8** and the password field with **F9**, then submit manually. Calibration records positions and cannot detect which field has focus. **Check that the cursor is in the password field before pressing F9.** If in doubt, cancel and type manually.
@@ -62,7 +62,7 @@ Include your game build, OctoCN version, steps to reproduce and the actual resul
 
 ## Development and compatibility
 
-This repository maintains a single 5.7.0 source tree. Preserve compatibility with existing installation records, language resources and local account formats. The [build guide](docs/build.md), [integration checklist](docs/integration.md) and [changelog](CHANGELOG.md) are in Chinese.
+This repository maintains a single 5.7.1 source tree. Preserve compatibility with existing installation records, language resources and local account formats. The [build guide](docs/build.md), [integration checklist](docs/integration.md) and [changelog](CHANGELOG.md) are in Chinese.
 
 | Location | Responsibility |
 |---|---|

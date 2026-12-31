@@ -28,7 +28,7 @@ def produce(publish):
         m['contracts']=run(tmp,[tmp/'contract.exe']).strip()
         print(m['contracts'])
         check(m['contracts'].startswith('PASS '),'release contracts')
-        basename='OctoCN-5.7.0-Localization-Preview.3-x64'
+        basename='OctoCN-5.7.1-x64'
         stub=tmp/(basename+'.exe')
         m['release_compile']=run(tmp,[*flags,'/target:winexe','/win32icon:brand.ico','/out:'+str(stub),'/win32manifest:'+str(SRC/'app.manifest'),map_path,*names])
         descriptor=json.loads((DATA/'payload.lock.json').read_bytes())['payload_meta']
@@ -40,7 +40,7 @@ def produce(publish):
         m.update(stub=len(header),payload=len(payload),manifest=sha(SRC/'app.manifest'),payload_sha256=hashlib.sha256(payload).hexdigest(),gui_runs=0)
         check(m['payload_sha256']==descriptor['payload_sha256'],'input')
         if publish:
-            notes=DOCS/'使用说明-5.7.0.txt'
+            notes=DOCS/'使用说明-5.7.1.txt'
             guide=DOCS/'guide'/'OctoCN-玩家图文指南.html'
             package=tmp/(basename+'.zip')
             with zipfile.ZipFile(package,'x',compression=zipfile.ZIP_DEFLATED) as z:

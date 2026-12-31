@@ -104,7 +104,7 @@ internal sealed partial class Installer {
              !path.StartsWith(Root+"\\",StringComparison.OrdinalIgnoreCase),"请另存为游戏目录以外的本地文本文件。");
         CheckTree(path);
         FollowInstalled=true;
-        var log=new StringBuilder("OctoCN 5.7.0 "+Map.CodeHash.Substring(0,12)+" | 本地诊断 "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"\r\n");
+        var log=new StringBuilder("OctoCN 5.7.1 "+Map.CodeHash.Substring(0,12)+" | 本地诊断 "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"\r\n");
         log.AppendLine("不读取聊天、账号、游戏日志或存档。此报告仅供排查，不替代完整校验。");
         log.AppendLine("【本次会话记录】");
         log.AppendLine(String.IsNullOrEmpty(failure)?"未留存操作记录":failure);

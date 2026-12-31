@@ -40,7 +40,7 @@ internal static class R2Cases {
             view.Continuing=true;
             SyntheticPhase.Assert(view.PatchAction=="继续还原","restore intent");
         }
-        SyntheticPhase.Assert(typeof(Hub).Assembly.GetName().Version.ToString()=="5.7.0.0","version");
+        SyntheticPhase.Assert(typeof(Hub).Assembly.GetName().Version.ToString()=="5.7.1.0","version");
         Console.WriteLine("OK unified state "+expected);
     }
     static void NextPeriod(string label){

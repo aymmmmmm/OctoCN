@@ -27,7 +27,7 @@ internal sealed partial class Window : Form {
         Application.SetCompatibleTextRenderingDefault(false);
         var exe=Assembly.GetExecutingAssembly().Location;
         try{
-            if(!Installer.IsSetup(exe))throw new InvalidOperationException("请重新解压完整的 5.7.0 程序。");
+            if(!Installer.IsSetup(exe))throw new InvalidOperationException("请重新解压完整的 5.7.1 程序。");
             var list=Profiles.Load(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
             list.LegacySelection();
             string dir=Path.GetDirectoryName(exe);
@@ -45,10 +45,10 @@ internal sealed partial class Window : Form {
             if(h.Ready && args.Length==1 && args[0]=="--restore")h.Popup="restore";
             if(list.Unavailable)h.Notice="客户端列表暂不可用。可重新选择目录，原资料已保留。";
             using(var form=new Window(h))Application.Run(form);
-        }catch(Exception e){MessageBox.Show(e.Message,"OctoCN 5.7.0",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+        }catch(Exception e){MessageBox.Show(e.Message,"OctoCN 5.7.1",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
     }
     Window(Hub hub){
-        data=hub;Text="无限 · OctoCN 5.7.0 汉化预览版 3";
+        data=hub;Text="无限 · OctoCN 5.7.1 汉化预览版";
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None;
         StartPosition=FormStartPosition.CenterScreen;
@@ -202,7 +202,7 @@ internal sealed partial class Window : Form {
         }
     }
     void Export(){
-        using(var dlg=new SaveFileDialog{Title="保存本地诊断报告",Filter="文本文件|*.txt",FileName="OctoCN-5.7.0-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt",RestoreDirectory=true}){
+        using(var dlg=new SaveFileDialog{Title="保存本地诊断报告",Filter="文本文件|*.txt",FileName="OctoCN-5.7.1-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt",RestoreDirectory=true}){
             if(dlg.ShowDialog(this)==DialogResult.OK)Operate("export",false,dlg.FileName);
         }
     }

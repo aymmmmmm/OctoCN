@@ -311,7 +311,7 @@ internal sealed partial class Installer {
 
     byte[] ReadStubAndVerifyPayload(FileStream fs) {
         long stubLen = fs.Length - Map.PayloadSize;
-        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.7.0 安装包运行此操作。");
+        Need(stubLen > 0 && stubLen < 3145728, "请使用完整的 5.7.1 安装包运行此操作。");
         fs.Position = 0;
         byte[] stub = new byte[(int)stubLen];
         Need(fs.Read(stub, 0, stub.Length) == stub.Length, "无法读取安装器主体。");
@@ -380,7 +380,7 @@ internal sealed partial class Installer {
         foreach (string s in LegacyStores) {
             if (File.Exists(P(s + "/active.txt")) || File.Exists(P(s + "/pending.txt"))) {
                 string label = s.Replace("OctoCN-Community", "");
-                throw new InvalidOperationException("检测到旧版 (" + label + ") 汉化安装记录，请先还原英文后再安装 5.7.0。");
+                throw new InvalidOperationException("检测到旧版 (" + label + ") 汉化安装记录，请先还原英文后再安装 5.7.1。");
             }
         }
     }
@@ -2013,7 +2013,8 @@ internal sealed partial class Installer {
     }
 
     static bool CurrentPlan(TransactionPlan p){
-        return p.SameIndex && p.Release!=null && p.Release.StartsWith("5.7.0/",StringComparison.Ordinal);
+        return p.SameIndex && p.Release!=null &&
+            (p.Release.StartsWith("5.7.0/",StringComparison.Ordinal) || p.Release.StartsWith("5.7.1/",StringComparison.Ordinal));
     }
     static bool UniqueBuckets(TransactionPlan p){
         var buckets=p.OrigFiles.Keys.Where(IsIndex).Select(k=>Convert.ToInt32(Path.GetFileName(k).Substring(0,2),16));
